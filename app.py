@@ -5,9 +5,10 @@ import os
 import glob
 import re
 import unicodedata
+from datetime import datetime, timedelta
 
 st.set_page_config(
-    page_title="競馬予想10 完全版 - 的中重視厳選＆2026年間実証Vr",
+    page_title="競馬予想10 完全版 - 複数日CSV蓄積＆開催日選択Vr",
     layout="wide",
     initial_sidebar_state="expanded"
 )
@@ -330,6 +331,150 @@ def norm_mark(val):
     if pd.isnull(val): return ""
     return unicodedata.normalize('NFKC', str(val)).strip().upper()
 
+def normalize_date_key(val, default_year=2026):
+    """
+    CSV内の日付表記（1128 / 11.28 / 104 / 20261128 / 2026/11/28 等）を
+    統一形式 YYYYMMDD（int）へ正規化する。判定不能なら None。
+    """
+    if pd.isnull(val): return None
+    s = unicodedata.normalize('NFKC', str(val)).strip()
+    if not s or s == "日付": return None
+
+    # 8桁 YYYYMMDD
+    digits = re.sub(r'\D', '', s)
+    if len(digits) == 8:
+        y, m, d = int(digits[:4]), int(digits[4:6]), int(digits[6:8])
+        if 2000 <= y <= 2100 and 1 <= m <= 12 and 1 <= d <= 31:
+            return y * 10000 + m * 100 + d
+
+    # 区切りあり（2026/11/28, 2026-11-28, 11.28, 11/28）
+    parts = [p for p in re.split(r'[/\-\.]', s) if p.isdigit()]
+    if len(parts) == 3:
+        y, m, d = int(parts[0]), int(parts[1]), int(parts[2])
+        if y < 100: y += 2000
+        if 2000 <= y <= 2100 and 1 <= m <= 12 and 1 <= d <= 31:
+            return y * 10000 + m * 100 + d
+    elif len(parts) == 2:
+        m, d = int(parts[0]), int(parts[1])
+        if 1 <= m <= 12 and 1 <= d <= 31:
+            return default_year * 10000 + m * 100 + d
+
+    # 3〜4桁 MMDD / MDD（例: 104 -> 1月4日, 1128 -> 11月28日）
+    if len(digits) in [3, 4]:
+        num = int(digits)
+        m, d = num // 100, num % 100
+        if 1 <= m <= 12 and 1 <= d <= 31:
+            return default_year * 10000 + m * 100 + d
+
+    return None
+
+def format_date_ymd(ymd_int):
+    """YYYYMMDD(int) -> '2026/11/28'"""
+    if not ymd_int: return "不明"
+    y = ymd_int // 10000
+    m = (ymd_int % 10000) // 100
+    d = ymd_int % 100
+    return f"{y}/{m:02d}/{d:02d}"
+
+def read_csv_any_enc(path):
+    for enc in ['utf-8-sig', 'utf-8', 'cp932', 'shift-jis']:
+        try:
+            df = pd.read_csv(path, encoding=enc, low_memory=False)
+            if not df.empty:
+                return df
+        except Exception:
+            continue
+    return pd.DataFrame()
+
+def get_file_signature(patterns):
+    """キャッシュ自動更新用の (ファイルパス, 更新日時, サイズ) リストを取得"""
+    paths = set()
+    for pat in patterns:
+        for p in glob.glob(pat):
+            if os.path.isfile(p):
+                paths.add(os.path.normpath(p))
+    # 更新日時の古い順 → 新しい順に並べる（後勝ちマージ用）
+    sorted_paths = sorted(paths, key=lambda p: os.path.getmtime(p))
+    sig = tuple((p, os.path.getmtime(p), os.path.getsize(p)) for p in sorted_paths)
+    return sorted_paths, sig
+
+@st.cache_data(show_spinner=False)
+def load_all_master_csvs_cached(file_sig):
+    """蓄積された全マスターCSVを読み込んで統合（同一日付×場所R×馬番は新しいファイルを優先）"""
+    dfs = []
+    loaded_names = []
+    for path, _, _ in file_sig:
+        df_tmp = read_csv_any_enc(path)
+        if not df_tmp.empty and df_tmp.shape[1] >= 38:
+            df_tmp = df_tmp.copy()
+            # 日付列がない場合のフォールバック：ファイル名から推定
+            fname = os.path.basename(path)
+            if '日付' not in df_tmp.columns:
+                df_tmp['日付'] = fname
+            # ファイル名に4桁年があれば抽出、なければ2026
+            ym_match = re.search(r'(20\d{2})', fname)
+            def_yr = int(ym_match.group(1)) if ym_match else 2026
+            df_tmp['_ymd'] = df_tmp['日付'].apply(lambda x: normalize_date_key(x, default_year=def_yr))
+            # 日付列が空の行があればファイル名から補完
+            if df_tmp['_ymd'].isna().any():
+                fn_ymd = normalize_date_key(re.sub(r'[^\d\.\-/]', '', fname), default_year=def_yr)
+                if fn_ymd:
+                    df_tmp['_ymd'] = df_tmp['_ymd'].fillna(fn_ymd)
+            df_tmp['_src_file'] = fname
+            dfs.append(df_tmp)
+            loaded_names.append(fname)
+
+    if not dfs:
+        return pd.DataFrame(), []
+
+    merged = pd.concat(dfs, ignore_index=True)
+    merged = merged[merged['_ymd'].notna()].copy()
+    merged['_ymd'] = merged['_ymd'].astype(int)
+
+    # 重複排除（同一開催日 × 場所R × 馬番 は後から読み込んだ新しいCSVを優先）
+    if {'場所R', '馬番'}.issubset(merged.columns):
+        merged['_r_key'] = merged['場所R'].apply(clean_str)
+        merged['_u_key'] = pd.to_numeric(merged['馬番'], errors='coerce').fillna(-1).astype(int)
+        merged = merged.drop_duplicates(subset=['_ymd', '_r_key', '_u_key'], keep='last').drop(columns=['_r_key', '_u_key'])
+
+    return merged.reset_index(drop=True), loaded_names
+
+@st.cache_data(show_spinner=False)
+def load_all_training_csvs_cached(sakaro_sig, wood_sig):
+    """蓄積された坂路・ウッド調教CSVをすべて読み込んで統合・重複排除"""
+    s_dfs, w_dfs = [], []
+    s_names, w_names = [], []
+
+    for path, _, _ in sakaro_sig:
+        if "全指数統合" in os.path.basename(path):
+            continue
+        t = read_csv_any_enc(path)
+        if not t.empty and '馬名' in t.columns and '年月日' in t.columns:
+            s_dfs.append(t)
+            s_names.append(os.path.basename(path))
+
+    for path, _, _ in wood_sig:
+        if "全指数統合" in os.path.basename(path):
+            continue
+        t = read_csv_any_enc(path)
+        if not t.empty and '馬名' in t.columns and '年月日' in t.columns:
+            w_dfs.append(t)
+            w_names.append(os.path.basename(path))
+
+    sakaro_df = pd.concat(s_dfs, ignore_index=True) if s_dfs else pd.DataFrame()
+    if not sakaro_df.empty:
+        dedup_cols = [c for c in ['馬名', '年月日', 'Time1', 'Lap1'] if c in sakaro_df.columns]
+        if dedup_cols:
+            sakaro_df = sakaro_df.drop_duplicates(subset=dedup_cols, keep='last').reset_index(drop=True)
+
+    wood_df = pd.concat(w_dfs, ignore_index=True) if w_dfs else pd.DataFrame()
+    if not wood_df.empty:
+        dedup_cols = [c for c in ['馬名', '年月日', '5F', 'Lap1'] if c in wood_df.columns]
+        if dedup_cols:
+            wood_df = wood_df.drop_duplicates(subset=dedup_cols, keep='last').reset_index(drop=True)
+
+    return sakaro_df, wood_df, s_names, w_names
+
 def get_cushion_category(cushion_val, venue_name):
     c_val = float(cushion_val)
     if venue_name == "札幌":
@@ -375,38 +520,6 @@ CUSHION_DATA_BOOK = {
     ("京都", "芝", 2000, "キタサンブラック", ">=10.5 超高"): ("最重要", "N38 勝21.1% 複50.0% 単149"),
 }
 
-def load_external_training_csvs():
-    sakaro_df, wood_df = pd.DataFrame(), pd.DataFrame()
-    for enc in ['utf-8-sig', 'utf-8', 'cp932', 'shift-jis']:
-        try:
-            if os.path.exists("出馬表_坂路.csv"):
-                sakaro_df = pd.read_csv("出馬表_坂路.csv", encoding=enc)
-                if not sakaro_df.empty: break
-        except: pass
-    for enc in ['utf-8-sig', 'utf-8', 'cp932', 'shift-jis']:
-        try:
-            if os.path.exists("出馬表_ウッド.csv"):
-                wood_df = pd.read_csv("出馬表_ウッド.csv", encoding=enc)
-                if not wood_df.empty: break
-        except: pass
-    return sakaro_df, wood_df
-
-def read_csv_robust():
-    candidates = ["当日全指数統合.csv", "データ統合.csv", "*全指数統合*.csv"]
-    all_found = []
-    for c in candidates:
-        all_found.extend(glob.glob(c))
-    if all_found:
-        newest = max(all_found, key=os.path.getmtime)
-        for enc in ['utf-8-sig', 'utf-8', 'cp932', 'shift-jis']:
-            try:
-                df = pd.read_csv(newest, encoding=enc, low_memory=False)
-                if not df.empty and df.shape[1] >= 38:
-                    return df, newest
-            except Exception:
-                continue
-    return pd.DataFrame(), ""
-
 def parse_and_judge_lap(l1_val, l2_val, t4_val):
     try:
         l1 = float(l1_val) if pd.notnull(l1_val) else 0.0
@@ -427,11 +540,29 @@ def parse_and_judge_lap(l1_val, l2_val, t4_val):
         elif 12.0 <= l2 <= 12.9 and l1 >= 13.0: return "B1 (2Fのみ12秒台減速)", "#4b5563"
         else: return "B型 (減速)", "#374151"
 
-def build_training_summaries(sakaro_raw, wood_raw):
+def filter_training_by_date(tr_df, target_ymd):
+    """選択された開催日(YYYYMMDD)の直前14日以内の調教レコードに自動絞り込み"""
+    if tr_df.empty or not target_ymd:
+        return tr_df
+    df_t = tr_df.copy()
+    df_t['_tr_ymd'] = pd.to_numeric(df_t['年月日'], errors='coerce')
+    try:
+        t_dt = datetime.strptime(str(int(target_ymd)), "%Y%m%d")
+        min_ymd = int((t_dt - timedelta(days=14)).strftime("%Y%m%d"))
+        max_ymd = int(target_ymd)
+        sub = df_t[(df_t['_tr_ymd'] >= min_ymd) & (df_t['_tr_ymd'] <= max_ymd)]
+        if not sub.empty:
+            return sub.drop(columns=['_tr_ymd'])
+    except Exception:
+        pass
+    return tr_df
+
+def build_training_summaries(sakaro_raw, wood_raw, target_ymd=None):
     sakaro_latest = {}
     sakaro_main_accel = {}
-    if not sakaro_raw.empty:
-        s_df = sakaro_raw.copy()
+    s_filtered = filter_training_by_date(sakaro_raw, target_ymd)
+    if not s_filtered.empty:
+        s_df = s_filtered.copy()
         s_df['馬名_clean'] = s_df['馬名'].astype(str).apply(clean_str)
         s_df['調教師_clean'] = s_df['調教師'].astype(str).apply(clean_str) if '調教師' in s_df.columns else ""
         s_df['年月日_num'] = pd.to_numeric(s_df['年月日'], errors='coerce')
@@ -465,8 +596,9 @@ def build_training_summaries(sakaro_raw, wood_raw):
     wood_has = set()
     wood_best_l1 = {}
     wood_main_accel_11 = {}
-    if not wood_raw.empty:
-        w_df = wood_raw.copy()
+    w_filtered = filter_training_by_date(wood_raw, target_ymd)
+    if not w_filtered.empty:
+        w_df = w_filtered.copy()
         w_df['馬名_clean'] = w_df['馬名'].astype(str).apply(clean_str)
         w_df['調教師_clean'] = w_df['調教師'].astype(str).apply(clean_str) if '調教師' in w_df.columns else ""
         w_df['年月日_num'] = pd.to_numeric(w_df['年月日'], errors='coerce')
@@ -1021,47 +1153,85 @@ def get_rank_class(rank_val):
     return ""
 
 def main():
-    st.sidebar.markdown("## 📂 CSVデータ読込管理")
-    df_raw, loaded_filename = read_csv_robust()
-    sakaro_raw, wood_raw = load_external_training_csvs()
+    st.sidebar.markdown("## 📂 蓄積CSV＆開催日管理")
 
-    if not sakaro_raw.empty:
-        st.sidebar.success(f"✅ 坂路調教CSV読込成功 ({len(sakaro_raw)}件)")
-    else:
-        st.sidebar.warning("⚠️ 出馬表_坂路.csv が見つかりません。")
+    # 1. リポジトリ内の全マスターCSV・全調教CSVを自動検出して蓄積読込
+    master_patterns = ["*全指数統合*.csv", "当日全指数統合.csv", "データ統合.csv", "data/*全指数統合*.csv", "data/*.csv"]
+    sakaro_patterns = ["*坂路*.csv", "data/*坂路*.csv"]
+    wood_patterns = ["*ウッド*.csv", "data/*ウッド*.csv"]
 
-    if not wood_raw.empty:
-        st.sidebar.success(f"✅ ウッド調教CSV読込成功 ({len(wood_raw)}件)")
-    else:
-        st.sidebar.warning("⚠️ 出馬表_ウッド.csv が見つかりません。")
+    _, master_sig = get_file_signature(master_patterns)
+    _, sakaro_sig = get_file_signature(sakaro_patterns)
+    _, wood_sig = get_file_signature(wood_patterns)
 
-    uploaded_file = st.sidebar.file_uploader("全42〜44列マスターCSVを指定", type=['csv'])
+    df_all, loaded_master_names = load_all_master_csvs_cached(master_sig)
+    sakaro_raw, wood_raw, loaded_sakaro_names, loaded_wood_names = load_all_training_csvs_cached(sakaro_sig, wood_sig)
+
+    # 手動アップロードがあればそちらを優先読込
+    uploaded_file = st.sidebar.file_uploader("一時的に別CSVを読み込む（任意）", type=['csv'])
     if uploaded_file is not None:
         for enc in ['utf-8-sig', 'utf-8', 'cp932', 'shift-jis']:
             try:
                 uploaded_file.seek(0)
-                df_raw = pd.read_csv(uploaded_file, encoding=enc, low_memory=False)
-                if not df_raw.empty and df_raw.shape[1] >= 38:
-                    loaded_filename = uploaded_file.name
+                df_up = pd.read_csv(uploaded_file, encoding=enc, low_memory=False)
+                if not df_up.empty and df_up.shape[1] >= 38:
+                    df_up = df_up.copy()
+                    ym_m = re.search(r'(20\d{2})', uploaded_file.name)
+                    def_y = int(ym_m.group(1)) if ym_m else 2026
+                    if '日付' not in df_up.columns:
+                        df_up['日付'] = uploaded_file.name
+                    df_up['_ymd'] = df_up['日付'].apply(lambda x: normalize_date_key(x, default_year=def_y))
+                    if df_up['_ymd'].isna().any():
+                        fn_y = normalize_date_key(re.sub(r'[^\d\.\-/]', '', uploaded_file.name), default_year=def_y)
+                        if fn_y:
+                            df_up['_ymd'] = df_up['_ymd'].fillna(fn_y)
+                    df_up = df_up[df_up['_ymd'].notna()].copy()
+                    df_up['_ymd'] = df_up['_ymd'].astype(int)
+                    df_up['_src_file'] = uploaded_file.name
+                    df_all = df_up
+                    loaded_master_names = [uploaded_file.name]
                     break
             except Exception:
                 continue
 
-    if df_raw.empty:
-        render_html("<div class='race-type-banner race-type-c-class'>⚠️ マスターCSVが見つかりません。サイドバーからCSVを指定してください。</div>")
+    if df_all.empty:
+        render_html("<div class='race-type-banner race-type-c-class'>⚠️ マスターCSVが見つかりません。GitHubに『*全指数統合*.csv』をアップロードするか、サイドバーから指定してください。</div>")
         st.stop()
 
-    if '日付' in df_raw.columns:
-        unique_dates = [str(d).strip() for d in df_raw['日付'].dropna().unique() if str(d).strip() != "" and str(d).strip() != "日付"]
-        if len(unique_dates) > 1:
-            selected_date_filter = st.sidebar.selectbox("📅 開催日選択（年間CSV対応）", options=unique_dates[::-1], index=0)
-            df_raw = df_raw[df_raw['日付'].astype(str).str.strip() == selected_date_filter].copy()
+    # 2. 蓄積された全開催日を新しい順（降順）に並べて選択
+    date_stats = {}
+    for ymd_val, grp in df_all.groupby('_ymd'):
+        r_cnt = grp['場所R'].apply(clean_str).nunique() if '場所R' in grp.columns else 0
+        date_stats[int(ymd_val)] = (r_cnt, len(grp))
 
-    st.sidebar.success(f"✅ 指数CSV読込成功: {loaded_filename} (対象{len(df_raw)}頭)")
+    sorted_ymds = sorted(date_stats.keys(), reverse=True)
+    selected_ymd = st.sidebar.selectbox(
+        "📅 開催日選択（蓄積CSVから呼出）",
+        options=sorted_ymds,
+        index=0,
+        format_func=lambda y: f"{format_date_ymd(y)} ({date_stats[y][0]}R / {date_stats[y][1]}頭)"
+    )
+
+    df_raw = df_all[df_all['_ymd'] == selected_ymd].copy()
+    selected_date_disp = format_date_ymd(selected_ymd)
+
+    # 読込状況サマリー
+    st.sidebar.success(f"✅ 指数CSV: {len(loaded_master_names)}ファイル蓄積 / 計{len(sorted_ymds)}開催日")
+    if not sakaro_raw.empty:
+        st.sidebar.success(f"✅ 坂路CSV: {len(loaded_sakaro_names)}ファイル読込 ({len(sakaro_raw)}件)")
+    else:
+        st.sidebar.warning("⚠️ 坂路調教CSVが見つかりません。")
+    if not wood_raw.empty:
+        st.sidebar.success(f"✅ ウッドCSV: {len(loaded_wood_names)}ファイル読込 ({len(wood_raw)}件)")
+    else:
+        st.sidebar.warning("⚠️ ウッド調教CSVが見つかりません。")
 
     venue_dict = {"東": "東京", "中": "中山", "京": "京都", "阪": "阪神", "名": "中京", "小": "小倉", "新": "新潟", "福": "福島", "函": "函館", "札": "札幌"}
 
-    sakaro_dict, sakaro_main_accel, wood_dict, wood_has, wood_best_l1, wood_main_accel_11 = build_training_summaries(sakaro_raw, wood_raw)
+    # 選択された開催日に合わせて調教データも直前14日間へ自動連動
+    sakaro_dict, sakaro_main_accel, wood_dict, wood_has, wood_best_l1, wood_main_accel_11 = build_training_summaries(
+        sakaro_raw, wood_raw, target_ymd=selected_ymd
+    )
 
     records = []
     for _, row in df_raw.iterrows():
@@ -1075,7 +1245,6 @@ def main():
         raw_c = clean_str(row.get('C', row.get('C(馬)', '')))
         mark = row.get('印', 2)
         m2_raw = row.get('M2', 0)
-        # 全角のＣ・Ｎ・Ｚ・Ｍ・Ｂを半角大文字へ確実に正規化
         c_mark = norm_mark(row.get('C(マーク)', ''))
         c_horse = norm_mark(row.get('C(馬)', ''))
         track_change = clean_str(row.get('芝ダート変わり', ''))
@@ -1109,7 +1278,6 @@ def main():
         pass_style = clean_str(row.get('前走決手', ''))
         interval = clean_str(row.get('間隔', ''))
         weight_val = clean_str(row.get('前場体重', '480'))
-        race_date = clean_str(row.get('日付', '11.01'))
         class_str = clean_str(str(row.iloc[3]) if row.shape[0] > 3 else "1勝クラス")
 
         in_num = pd.to_numeric(mark, errors='coerce')
@@ -1154,7 +1322,7 @@ def main():
                 '坂路調順位': hc_rk, '坂路血順位': hk_rk, '時計血順位': tk_rk,
                 'コース連順位': c_rk, '血統連順位': k_rk, 'バランス順位': b_rk,
                 '芝ダート変わり': track_change, '前走脚質': run_style, '前走決手': pass_style,
-                '間隔': interval, '前場体重': weight_val, '日付': race_date
+                '間隔': interval, '前場体重': weight_val, '日付': selected_date_disp
             })
 
     df = pd.DataFrame(records)
@@ -1171,14 +1339,12 @@ def main():
         (df['TUA順位'] <= 3).astype(int)
     )
 
-    race_date_str = str(df['日付'].iloc[0]) if not df.empty and '日付' in df.columns else "11.01"
-
     st.sidebar.markdown('---')
     st.sidebar.markdown("### 🌿 馬場・クッション値設定")
     track_cond = st.sidebar.selectbox("芝馬場状態", ["良", "稍重", "重", "不良"], index=0)
     cushion_val = st.sidebar.slider("当日クッション値", min_value=6.0, max_value=12.5, value=9.5, step=0.1, format="%.1f")
 
-    render_html(f"<div class='date-header-badge'>📅 開催日: 2026年{race_date_str} | JRAデータ解析エンジン「競馬予想10 完全版・的中重視厳選＆2026年間実証Vr」</div>")
+    render_html(f"<div class='date-header-badge'>📅 開催日: {selected_date_disp} | JRAデータ解析エンジン「競馬予想10 完全版・蓄積CSV開催日選択Vr」</div>")
 
     race_vol_map = {}
     solid_race_summary, chaos_race_summary = [], []
