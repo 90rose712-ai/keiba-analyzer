@@ -8,7 +8,7 @@ import unicodedata
 from datetime import datetime, timedelta
 
 st.set_page_config(
-    page_title="競馬予想10 完全版 - 複数日CSV蓄積＆開催日選択Vr",
+    page_title="競馬予想10 完全版 - 複数日CSV蓄積＆ワンクリックレース表示Vr",
     layout="wide",
     initial_sidebar_state="expanded"
 )
@@ -17,6 +17,12 @@ def render_html(html_str):
     """空行・過剰インデントによるMarkdownコードブロック誤爆を完全に防ぐHTML描画ヘルパー"""
     cleaned = "\n".join(line.strip() for line in html_str.splitlines() if line.strip())
     st.markdown(cleaned, unsafe_allow_html=True)
+
+def jump_to_race(target_venue, target_uid, target_umaban=None):
+    """抽出一覧ボタン押下時に開催場・レース・注目馬番を一発切替するコールバック"""
+    st.session_state["chosen_venue"] = target_venue
+    st.session_state["selected_race_uid"] = target_uid
+    st.session_state["highlight_umaban"] = target_umaban
 
 st.markdown("""
 <style>
@@ -177,6 +183,15 @@ st.markdown("""
         border: 1px solid #30363d;
         transition: opacity 0.2s ease;
     }
+    .horse-card-picked {
+        background-color: #1b2438;
+        border-left: 6px solid #facc15;
+        padding: 14px 18px;
+        border-radius: 8px;
+        margin-bottom: 14px;
+        border: 2px solid #facc15;
+        box-shadow: 0 0 14px rgba(250, 204, 21, 0.35);
+    }
     .horse-card-fade {
         background-color: #111621;
         border-left: 5px solid #4b5563;
@@ -239,6 +254,7 @@ st.markdown("""
         color: #58a6ff;
         font-weight: bold;
     }
+    .badge-picked { display: inline-flex; align-items: center; background: linear-gradient(135deg, #ca8a04 0%, #eab308 100%); color: #111827; font-size: 12.5px; font-weight: 900; padding: 2px 9px; border-radius: 4px; border: 1px solid #fef08a; margin-right: 6px; }
     .badge-mark-honmei { display: inline-flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%); color: #ffffff; font-size: 12.5px; font-weight: 900; padding: 2px 8px; border-radius: 4px; border: 1px solid #fca5a5; margin-right: 6px; width: auto; height: auto; }
     .badge-mark-taikou { display: inline-flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%); color: #ffffff; font-size: 12.5px; font-weight: 900; padding: 2px 8px; border-radius: 4px; border: 1px solid #93c5fd; margin-right: 6px; width: auto; height: auto; }
     .badge-mark-ana { display: inline-flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #d97706 0%, #b45309 100%); color: #ffffff; font-size: 12.5px; font-weight: 900; padding: 2px 8px; border-radius: 4px; border: 1px solid #fde68a; margin-right: 6px; width: auto; height: auto; }
@@ -278,7 +294,6 @@ st.markdown("""
     .fup-badge-top { color: #ffffff; background: linear-gradient(135deg, #991b1b 0%, #dc2626 100%); font-weight: 900; padding: 1px 7px; border-radius: 4px; border: 1px solid #fca5a5; box-shadow: 0 0 6px rgba(239,68,68,0.5); }
     .fup-badge-mid { color: #ffffff; background: linear-gradient(135deg, #b45309 0%, #ea580c 100%); font-weight: bold; padding: 1px 6px; border-radius: 4px; border: 1px solid #fdba74; }
     .fup-badge-low { color: #c9d1d9; }
-    .filter-result-box { background: linear-gradient(135deg, #111827 0%, #1f2937 100%); border: 2px solid #3b82f6; border-radius: 10px; padding: 14px 18px; margin-bottom: 20px; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -332,22 +347,16 @@ def norm_mark(val):
     return unicodedata.normalize('NFKC', str(val)).strip().upper()
 
 def normalize_date_key(val, default_year=2026):
-    """
-    CSV内の日付表記（1128 / 11.28 / 104 / 20261128 / 2026/11/28 等）を
-    統一形式 YYYYMMDD（int）へ正規化する。判定不能なら None。
-    """
     if pd.isnull(val): return None
     s = unicodedata.normalize('NFKC', str(val)).strip()
     if not s or s == "日付": return None
 
-    # 8桁 YYYYMMDD
     digits = re.sub(r'\D', '', s)
     if len(digits) == 8:
         y, m, d = int(digits[:4]), int(digits[4:6]), int(digits[6:8])
         if 2000 <= y <= 2100 and 1 <= m <= 12 and 1 <= d <= 31:
             return y * 10000 + m * 100 + d
 
-    # 区切りあり（2026/11/28, 2026-11-28, 11.28, 11/28）
     parts = [p for p in re.split(r'[/\-\.]', s) if p.isdigit()]
     if len(parts) == 3:
         y, m, d = int(parts[0]), int(parts[1]), int(parts[2])
@@ -359,7 +368,6 @@ def normalize_date_key(val, default_year=2026):
         if 1 <= m <= 12 and 1 <= d <= 31:
             return default_year * 10000 + m * 100 + d
 
-    # 3〜4桁 MMDD / MDD（例: 104 -> 1月4日, 1128 -> 11月28日）
     if len(digits) in [3, 4]:
         num = int(digits)
         m, d = num // 100, num % 100
@@ -369,7 +377,6 @@ def normalize_date_key(val, default_year=2026):
     return None
 
 def format_date_ymd(ymd_int):
-    """YYYYMMDD(int) -> '2026/11/28'"""
     if not ymd_int: return "不明"
     y = ymd_int // 10000
     m = (ymd_int % 10000) // 100
@@ -387,35 +394,29 @@ def read_csv_any_enc(path):
     return pd.DataFrame()
 
 def get_file_signature(patterns):
-    """キャッシュ自動更新用の (ファイルパス, 更新日時, サイズ) リストを取得"""
     paths = set()
     for pat in patterns:
         for p in glob.glob(pat):
             if os.path.isfile(p):
                 paths.add(os.path.normpath(p))
-    # 更新日時の古い順 → 新しい順に並べる（後勝ちマージ用）
     sorted_paths = sorted(paths, key=lambda p: os.path.getmtime(p))
     sig = tuple((p, os.path.getmtime(p), os.path.getsize(p)) for p in sorted_paths)
     return sorted_paths, sig
 
 @st.cache_data(show_spinner=False)
 def load_all_master_csvs_cached(file_sig):
-    """蓄積された全マスターCSVを読み込んで統合（同一日付×場所R×馬番は新しいファイルを優先）"""
     dfs = []
     loaded_names = []
     for path, _, _ in file_sig:
         df_tmp = read_csv_any_enc(path)
         if not df_tmp.empty and df_tmp.shape[1] >= 38:
             df_tmp = df_tmp.copy()
-            # 日付列がない場合のフォールバック：ファイル名から推定
             fname = os.path.basename(path)
             if '日付' not in df_tmp.columns:
                 df_tmp['日付'] = fname
-            # ファイル名に4桁年があれば抽出、なければ2026
             ym_match = re.search(r'(20\d{2})', fname)
             def_yr = int(ym_match.group(1)) if ym_match else 2026
             df_tmp['_ymd'] = df_tmp['日付'].apply(lambda x: normalize_date_key(x, default_year=def_yr))
-            # 日付列が空の行があればファイル名から補完
             if df_tmp['_ymd'].isna().any():
                 fn_ymd = normalize_date_key(re.sub(r'[^\d\.\-/]', '', fname), default_year=def_yr)
                 if fn_ymd:
@@ -431,7 +432,6 @@ def load_all_master_csvs_cached(file_sig):
     merged = merged[merged['_ymd'].notna()].copy()
     merged['_ymd'] = merged['_ymd'].astype(int)
 
-    # 重複排除（同一開催日 × 場所R × 馬番 は後から読み込んだ新しいCSVを優先）
     if {'場所R', '馬番'}.issubset(merged.columns):
         merged['_r_key'] = merged['場所R'].apply(clean_str)
         merged['_u_key'] = pd.to_numeric(merged['馬番'], errors='coerce').fillna(-1).astype(int)
@@ -441,7 +441,6 @@ def load_all_master_csvs_cached(file_sig):
 
 @st.cache_data(show_spinner=False)
 def load_all_training_csvs_cached(sakaro_sig, wood_sig):
-    """蓄積された坂路・ウッド調教CSVをすべて読み込んで統合・重複排除"""
     s_dfs, w_dfs = [], []
     s_names, w_names = [], []
 
@@ -541,7 +540,6 @@ def parse_and_judge_lap(l1_val, l2_val, t4_val):
         else: return "B型 (減速)", "#374151"
 
 def filter_training_by_date(tr_df, target_ymd):
-    """選択された開催日(YYYYMMDD)の直前14日以内の調教レコードに自動絞り込み"""
     if tr_df.empty or not target_ymd:
         return tr_df
     df_t = tr_df.copy()
@@ -856,7 +854,6 @@ def evaluate_course_specific_patterns(r, venue_name, track_type, dist_val):
     return total_pts, win_flag, place_flag, ana_flag, labels
 
 def evaluate_annual_2026_ranking(r, same_umaban_cnt=1):
-    """2026年年間通算（3,030R・41,354頭）の実証複勝率ランキング評価"""
     f_val = float(pd.to_numeric(r.get('F', 0.0), errors='coerce') or 0.0)
     f_rk = int(pd.to_numeric(r.get('F順位', 99), errors='coerce') or 99)
     s_val = float(pd.to_numeric(r.get('S', 0.0), errors='coerce') or 0.0)
@@ -1155,7 +1152,6 @@ def get_rank_class(rank_val):
 def main():
     st.sidebar.markdown("## 📂 蓄積CSV＆開催日管理")
 
-    # 1. リポジトリ内の全マスターCSV・全調教CSVを自動検出して蓄積読込
     master_patterns = ["*全指数統合*.csv", "当日全指数統合.csv", "データ統合.csv", "data/*全指数統合*.csv", "data/*.csv"]
     sakaro_patterns = ["*坂路*.csv", "data/*坂路*.csv"]
     wood_patterns = ["*ウッド*.csv", "data/*ウッド*.csv"]
@@ -1167,7 +1163,6 @@ def main():
     df_all, loaded_master_names = load_all_master_csvs_cached(master_sig)
     sakaro_raw, wood_raw, loaded_sakaro_names, loaded_wood_names = load_all_training_csvs_cached(sakaro_sig, wood_sig)
 
-    # 手動アップロードがあればそちらを優先読込
     uploaded_file = st.sidebar.file_uploader("一時的に別CSVを読み込む（任意）", type=['csv'])
     if uploaded_file is not None:
         for enc in ['utf-8-sig', 'utf-8', 'cp932', 'shift-jis']:
@@ -1198,7 +1193,6 @@ def main():
         render_html("<div class='race-type-banner race-type-c-class'>⚠️ マスターCSVが見つかりません。GitHubに『*全指数統合*.csv』をアップロードするか、サイドバーから指定してください。</div>")
         st.stop()
 
-    # 2. 蓄積された全開催日を新しい順（降順）に並べて選択
     date_stats = {}
     for ymd_val, grp in df_all.groupby('_ymd'):
         r_cnt = grp['場所R'].apply(clean_str).nunique() if '場所R' in grp.columns else 0
@@ -1212,10 +1206,14 @@ def main():
         format_func=lambda y: f"{format_date_ymd(y)} ({date_stats[y][0]}R / {date_stats[y][1]}頭)"
     )
 
+    # 開催日が切り替わったらピックアップハイライトをリセット
+    if st.session_state.get("_last_ymd") != selected_ymd:
+        st.session_state["_last_ymd"] = selected_ymd
+        st.session_state["highlight_umaban"] = None
+
     df_raw = df_all[df_all['_ymd'] == selected_ymd].copy()
     selected_date_disp = format_date_ymd(selected_ymd)
 
-    # 読込状況サマリー
     st.sidebar.success(f"✅ 指数CSV: {len(loaded_master_names)}ファイル蓄積 / 計{len(sorted_ymds)}開催日")
     if not sakaro_raw.empty:
         st.sidebar.success(f"✅ 坂路CSV: {len(loaded_sakaro_names)}ファイル読込 ({len(sakaro_raw)}件)")
@@ -1228,7 +1226,6 @@ def main():
 
     venue_dict = {"東": "東京", "中": "中山", "京": "京都", "阪": "阪神", "名": "中京", "小": "小倉", "新": "新潟", "福": "福島", "函": "函館", "札": "札幌"}
 
-    # 選択された開催日に合わせて調教データも直前14日間へ自動連動
     sakaro_dict, sakaro_main_accel, wood_dict, wood_has, wood_best_l1, wood_main_accel_11 = build_training_summaries(
         sakaro_raw, wood_raw, target_ymd=selected_ymd
     )
@@ -1344,7 +1341,7 @@ def main():
     track_cond = st.sidebar.selectbox("芝馬場状態", ["良", "稍重", "重", "不良"], index=0)
     cushion_val = st.sidebar.slider("当日クッション値", min_value=6.0, max_value=12.5, value=9.5, step=0.1, format="%.1f")
 
-    render_html(f"<div class='date-header-badge'>📅 開催日: {selected_date_disp} | JRAデータ解析エンジン「競馬予想10 完全版・蓄積CSV開催日選択Vr」</div>")
+    render_html(f"<div class='date-header-badge'>📅 開催日: {selected_date_disp} | JRAデータ解析エンジン「競馬予想10 完全版・ワンクリックレース表示Vr」</div>")
 
     race_vol_map = {}
     solid_race_summary, chaos_race_summary = [], []
@@ -1360,10 +1357,12 @@ def main():
 
         f1_row = r_grp.sort_values('F順位').iloc[0]
         if "堅い" in v_short:
-            solid_race_summary.append(f"【{v_k}{r_no_txt}R({trk_k}{r_grp['dist'].iloc[0]}m)】 軸:{int(f1_row['馬番'])}番 {f1_row['馬名']}(F:{f1_row['F']})")
+            lbl = f"【{v_k}{r_no_txt}R】 軸:{int(f1_row['馬番'])}番 {f1_row['馬名']} (F:{f1_row['F']:.0f})"
+            solid_race_summary.append((lbl, v_k, r_uid_k, int(f1_row['馬番'])))
         elif "波乱" in v_short:
             c1_row = r_grp.sort_values(['コース連順位', 'S順位']).iloc[0]
-            chaos_race_summary.append(f"【{v_k}{r_no_txt}R({trk_k}{r_grp['dist'].iloc[0]}m)】 穴注目:{int(c1_row['馬番'])}番 {c1_row['馬名']}(C連1位)")
+            lbl = f"【{v_k}{r_no_txt}R】 穴:{int(c1_row['馬番'])}番 {c1_row['馬名']} (C連1位)"
+            chaos_race_summary.append((lbl, v_k, r_uid_k, int(c1_row['馬番'])))
 
     # -------------------------------------------------------------
     # サイドバー：的中重視・厳選チェックBOXフィルタ
@@ -1444,7 +1443,8 @@ def main():
             if is_match:
                 m_rnum = re.search(r'\d+', str(r['race_id']))
                 r_num_txt = m_rnum.group() if m_rnum else ""
-                matched_records.append(f"【{r['競馬場名']}{r_num_txt}R】 {u_no}番 {r['馬名']} ({r['騎手']}){extra_tag}")
+                lbl = f"【{r['競馬場名']}{r_num_txt}R】 {u_no}番 {r['馬名']} ({r['騎手']}){extra_tag}"
+                matched_records.append((lbl, r['競馬場名'], r['race_uid'], u_no))
         return matched_records
 
     st.sidebar.markdown("##### 🥇 鉄板軸（年間複勝率60%超）")
@@ -1506,21 +1506,41 @@ def main():
     if filter_top3_win: active_filters.append(("👑 驚異の高勝率パターンTOP3+α [1着固定特注]", c_top3_win_matches))
     if filter_danger_in0: active_filters.append(("🚨 前走馬券内0頭（買い目除外中）", c_danger_matches))
 
+    # ==============================================================
+    # 選択中フィルターの該当一覧（ボタンクリックで該当レースを一発表示）
+    # ==============================================================
     if active_filters:
-        filter_blocks = ["<div class='filter-result-box'>", "<h3 style='margin-top:0; color:#f8fafc;'>📌 選択中フィルターの該当一覧（リアルタイム抽出）</h3>"]
-        for f_name, f_list in active_filters:
-            filter_blocks.append(f"<div style='font-weight:bold; color:#e2e8f0; margin-top:6px;'>{f_name} (計 {len(f_list)}件)</div>")
-            if f_list:
-                formatted_items = " ｜ ".join([f"<span style='background:#1f2937; padding:2px 8px; border-radius:4px; border:1px solid #374151; color:#60a5fa;'>{item}</span>" for item in f_list])
-                filter_blocks.append(f"<div style='margin: 6px 0 12px 0; line-height: 2.2;'>{formatted_items}</div>")
-            else:
-                filter_blocks.append("<div style='color: #9ca3af; margin: 4px 0 10px 0;'>該当なし</div>")
-        filter_blocks.append("</div>")
-        render_html("\n".join(filter_blocks))
+        with st.container(border=True):
+            st.markdown("#### 📌 選択中フィルターの該当一覧（クリックで該当レースの馬情報を一発表示）")
+            for f_idx, (f_name, f_list) in enumerate(active_filters):
+                st.markdown(f"**{f_name} (計 {len(f_list)}件)**")
+                if f_list:
+                    n_cols = 3
+                    cols = st.columns(n_cols)
+                    for i, (lbl, target_v, target_uid, target_u) in enumerate(f_list):
+                        is_current = (
+                            st.session_state.get("selected_race_uid") == target_uid
+                            and st.session_state.get("highlight_umaban") == target_u
+                        )
+                        btn_type = "primary" if is_current else "secondary"
+                        cols[i % n_cols].button(
+                            lbl,
+                            key=f"jump_btn_{selected_ymd}_{f_idx}_{i}_{target_uid}_{target_u}",
+                            on_click=jump_to_race,
+                            args=(target_v, target_uid, target_u),
+                            type=btn_type,
+                            use_container_width=True
+                        )
+                else:
+                    st.caption("該当なし")
 
+    # 開催場選択（session_state 連動）
     venue_sort_order = ["東京", "中山", "京都", "阪神", "中京", "小倉", "新潟", "福島", "函館", "札幌", "新"]
     existing_venues = [v for v in venue_sort_order if v in df['競馬場名'].unique()]
-    chosen_venue = st.radio("開催場選択", options=existing_venues, horizontal=True)
+    if "chosen_venue" not in st.session_state or st.session_state["chosen_venue"] not in existing_venues:
+        st.session_state["chosen_venue"] = existing_venues[0]
+
+    chosen_venue = st.radio("開催場選択", options=existing_venues, horizontal=True, key="chosen_venue")
 
     v_df = df[df['競馬場名'] == chosen_venue]
     def extract_race_number(uid):
@@ -1573,7 +1593,17 @@ def main():
     </div>
     """)
 
-    selected_race_uid = st.selectbox("レース選択（1R〜順次）", options=list(race_options.keys()), format_func=lambda x: race_options[x])
+    race_keys = list(race_options.keys())
+    if "selected_race_uid" not in st.session_state or st.session_state["selected_race_uid"] not in race_keys:
+        st.session_state["selected_race_uid"] = race_keys[0]
+        st.session_state["highlight_umaban"] = None
+
+    selected_race_uid = st.selectbox(
+        "レース選択（1R〜順次）",
+        options=race_keys,
+        format_func=lambda x: race_options[x],
+        key="selected_race_uid"
+    )
     race_df = df[df['race_uid'] == selected_race_uid].copy()
     c_cat = get_cushion_category(cushion_val, chosen_venue)
 
@@ -1789,54 +1819,58 @@ def main():
     </div>
     """)
 
-    # カルテ表示フィルタ連動
-    display_df = race_df.copy()
-    if hide_complete_cut:
-        display_df = display_df[~display_df['is_complete_cut']]
-    if filter_f72_plus:
-        filtered = display_df[display_df['F'] >= 72.0]
-        if not filtered.empty: display_df = filtered
-    if filter_f1_s1:
-        filtered = display_df[(display_df['F順位'] == 1) & (display_df['S順位'] == 1)]
-        if not filtered.empty: display_df = filtered
-    if filter_cnt5_4plus_f1:
-        filtered = display_df[(display_df['cnt5'] >= 4) & (display_df['F順位'] == 1)]
-        if not filtered.empty: display_df = filtered
-    if filter_n_mark:
-        filtered = display_df[display_df['C(マーク)'].apply(norm_mark) == 'N']
-        if not filtered.empty: display_df = filtered
-    if filter_f1_as_cross:
-        filtered = display_df[(display_df['F順位'] == 1) & (display_df['S順位'] <= 3)]
-        if not filtered.empty: display_df = filtered
-    if filter_as_cross:
-        filtered = display_df[(display_df['F順位'] <= 3) & (display_df['S順位'] <= 3)]
-        if not filtered.empty: display_df = filtered
-    if filter_f1_course_blood:
-        filtered = display_df[(display_df['F順位'] == 1) & ((display_df['コース連順位'] <= 3) | (display_df['血統連順位'] <= 3))]
-        if not filtered.empty: display_df = filtered
-    if filter_cmark_f_top3:
-        filtered = display_df[display_df['C(マーク)'].apply(norm_mark).isin(['C', 'N', 'Z', 'M']) & (display_df['F順位'] <= 3)]
-        if not filtered.empty: display_df = filtered
-    if filter_stable_as_cross:
-        filtered = display_df[display_df['調教師'].apply(lambda t: any(ac in str(t) for ac in ACE_TRAINERS)) & (display_df['F順位'] <= 3) & (display_df['S順位'] <= 3)]
-        if not filtered.empty: display_df = filtered
-    if filter_high_in_f_top3:
-        filtered = display_df[(display_df['印'] >= 3) & (display_df['F順位'] <= 3)]
-        if not filtered.empty: display_df = filtered
-    if filter_new_same_umaban:
-        filtered = display_df[display_df['same_strike'] | display_df['same_axis']]
-        if not filtered.empty: display_df = filtered
-    if filter_top3_win:
-        filtered = display_df[display_df['top3_win_rk'] > 0]
-        if not filtered.empty: display_df = filtered
-
     st.markdown("### 🏇 出走馬詳細カルテ ＆ レース内調教比較")
-    sort_col1, sort_col2 = st.columns(2)
+    sort_col1, sort_col2 = st.columns([2, 1])
     with sort_col1:
         sort_criterion = st.selectbox('📊 並び替え基準（指数・調教比較）', [
             '総合動的評価スコア順', '2026年間実証複勝率順', '坂路全体タイム順（速い順）', '坂路ラスト1F順（速い順）', '坂路加速量順（切れ味順）', 'ウッド全体タイム(5F)順', 'ウッドラスト1F順',
             'F指数 降順', 'ARM指数 降順', 'TUA指数 降順', 'S指数 降順', 'Fup2点数 降順', '馬番順'
         ], index=0)
+    with sort_col2:
+        st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+        only_filter_cards = st.checkbox("🔍 カルテもフィルター該当馬のみに絞る", value=False)
+
+    # カルテ表示フィルタ連動（デフォルトはレース全頭を表示）
+    display_df = race_df.copy()
+    if hide_complete_cut:
+        display_df = display_df[~display_df['is_complete_cut']]
+    if only_filter_cards:
+        if filter_f72_plus:
+            filtered = display_df[display_df['F'] >= 72.0]
+            if not filtered.empty: display_df = filtered
+        if filter_f1_s1:
+            filtered = display_df[(display_df['F順位'] == 1) & (display_df['S順位'] == 1)]
+            if not filtered.empty: display_df = filtered
+        if filter_cnt5_4plus_f1:
+            filtered = display_df[(display_df['cnt5'] >= 4) & (display_df['F順位'] == 1)]
+            if not filtered.empty: display_df = filtered
+        if filter_n_mark:
+            filtered = display_df[display_df['C(マーク)'].apply(norm_mark) == 'N']
+            if not filtered.empty: display_df = filtered
+        if filter_f1_as_cross:
+            filtered = display_df[(display_df['F順位'] == 1) & (display_df['S順位'] <= 3)]
+            if not filtered.empty: display_df = filtered
+        if filter_as_cross:
+            filtered = display_df[(display_df['F順位'] <= 3) & (display_df['S順位'] <= 3)]
+            if not filtered.empty: display_df = filtered
+        if filter_f1_course_blood:
+            filtered = display_df[(display_df['F順位'] == 1) & ((display_df['コース連順位'] <= 3) | (display_df['血統連順位'] <= 3))]
+            if not filtered.empty: display_df = filtered
+        if filter_cmark_f_top3:
+            filtered = display_df[display_df['C(マーク)'].apply(norm_mark).isin(['C', 'N', 'Z', 'M']) & (display_df['F順位'] <= 3)]
+            if not filtered.empty: display_df = filtered
+        if filter_stable_as_cross:
+            filtered = display_df[display_df['調教師'].apply(lambda t: any(ac in str(t) for ac in ACE_TRAINERS)) & (display_df['F順位'] <= 3) & (display_df['S順位'] <= 3)]
+            if not filtered.empty: display_df = filtered
+        if filter_high_in_f_top3:
+            filtered = display_df[(display_df['印'] >= 3) & (display_df['F順位'] <= 3)]
+            if not filtered.empty: display_df = filtered
+        if filter_new_same_umaban:
+            filtered = display_df[display_df['same_strike'] | display_df['same_axis']]
+            if not filtered.empty: display_df = filtered
+        if filter_top3_win:
+            filtered = display_df[display_df['top3_win_rk'] > 0]
+            if not filtered.empty: display_df = filtered
 
     if sort_criterion == '総合動的評価スコア順': sorted_df = display_df.sort_values('dynamic_score', ascending=False)
     elif sort_criterion == '2026年間実証複勝率順': sorted_df = display_df.sort_values(['emp_place_rate', 'dynamic_score'], ascending=[False, False])
@@ -1852,11 +1886,17 @@ def main():
     elif sort_criterion == 'Fup2点数 降順': sorted_df = display_df.sort_values(['Fup2', 'Fup2順位'], ascending=[False, True])
     else: sorted_df = display_df.sort_values('馬番', ascending=True)
 
+    highlight_u = st.session_state.get("highlight_umaban", None)
+
     for _, h in sorted_df.iterrows():
         u_no = int(h['馬番'])
         badges = []
+        is_picked = (highlight_u is not None and u_no == int(highlight_u))
 
-        if h['is_complete_cut']:
+        if is_picked:
+            card_cls = "horse-card-picked"
+            badges.append("<span class='badge-picked'>✨ クリック選択馬</span>")
+        elif h['is_complete_cut']:
             card_cls = "horse-card-cut"
             badges.append("<span class='badge-complete-cut'>👻 完全消し（10人気以下×主5指数0個 / 複3.9%）</span>")
         elif h['is_zero5_fade']:
