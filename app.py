@@ -9,7 +9,7 @@ import unicodedata
 from datetime import datetime, timedelta
 
 st.set_page_config(
-    page_title="競馬予想10 完全版 - 12区分補正期待値＆複数日CSV蓄積Vr",
+    page_title="競馬予想10 完全版（スキル12.4・46列＆FUP2対応）",
     layout="wide",
     initial_sidebar_state="expanded"
 )
@@ -266,11 +266,12 @@ st.markdown("""
         color: #58a6ff;
         font-weight: bold;
     }
-    .badge-picked { display: inline-flex; align-items: center; background: linear-gradient(135deg, #ca8a04 0%, #eab308 100%); color: #111827; font-size: 12.5px; font-weight: 900; padding: 2px 9px; border-radius: 4px; border: 1px solid #fef08a; margin-right: 6px; }
-    .badge-ev-border { display: inline-flex; align-items: center; background: linear-gradient(135deg, #92400e 0%, #d97706 100%); color: #fef9c3; font-size: 12px; font-weight: 900; padding: 2px 8px; border-radius: 4px; border: 1px solid #fde047; margin-right: 5px; }
+    .badge-picked { display: inline-flex; align-items: center; background: linear-gradient(135deg, #ca8a04 0%, #eab308 100%); color: #111827; font-size: 12.5px; font-weight: 900; padding: 2px 8px; border-radius: 4px; border: 1px solid #fef08a; margin-right: 6px; width: auto; height: auto; }
+    .badge-ev-border { display: inline-flex; align-items: center; background: linear-gradient(135deg, #92400e 0%, #d97706 100%); color: #fef9c3; font-size: 12px; font-weight: 900; padding: 2px 8px; border-radius: 4px; border: 1px solid #fde047; margin-right: 5px; width: auto; height: auto; }
     .badge-mark-honmei { display: inline-flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%); color: #ffffff; font-size: 12.5px; font-weight: 900; padding: 2px 8px; border-radius: 4px; border: 1px solid #fca5a5; margin-right: 6px; width: auto; height: auto; }
     .badge-mark-taikou { display: inline-flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%); color: #ffffff; font-size: 12.5px; font-weight: 900; padding: 2px 8px; border-radius: 4px; border: 1px solid #93c5fd; margin-right: 6px; width: auto; height: auto; }
     .badge-mark-ana { display: inline-flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #d97706 0%, #b45309 100%); color: #ffffff; font-size: 12.5px; font-weight: 900; padding: 2px 8px; border-radius: 4px; border: 1px solid #fde68a; margin-right: 6px; width: auto; height: auto; }
+    .badge-fup2-target { display: inline-flex; align-items: center; background: linear-gradient(135deg, #be185d 0%, #7c3aed 100%); color: #fef08a; font-weight: 900; font-size: 12px; padding: 2px 8px; border-radius: 4px; border: 1.5px solid #f472b6; margin-right: 5px; box-shadow: 0 0 10px rgba(219, 39, 119, 0.65); width: auto; height: auto; }
     .badge-c-mark { display: inline-flex; align-items: center; background: linear-gradient(135deg, #b45309 0%, #d97706 100%); color: #fff; font-weight: 900; font-size: 12px; padding: 2px 8px; border-radius: 4px; border: 1px solid #fde68a; margin-right: 4px; width: auto; height: auto; }
     .badge-c-horse { display: inline-flex; align-items: center; background: linear-gradient(135deg, #1e3a8a 0%, #3b82f6 100%); color: #fff; font-weight: 900; font-size: 12px; padding: 2px 8px; border-radius: 4px; border: 1px solid #93c5fd; margin-right: 4px; width: auto; height: auto; }
     .badge-cushion-fit { display: inline-flex; align-items: center; background-color: #064e3b; color: #6ee7b7; font-weight: bold; font-size: 12px; padding: 2px 8px; border-radius: 4px; border: 1px solid #10b981; margin-right: 4px; width: auto; height: auto; }
@@ -278,19 +279,15 @@ st.markdown("""
     .badge-stable-hit { display: inline-flex; align-items: center; background-color: #1e3a8a; color: #93c5fd; font-weight: bold; font-size: 12px; padding: 2px 8px; border-radius: 4px; border: 1px solid #3b82f6; margin-right: 4px; width: auto; height: auto; }
     .badge-rescued { display: inline-flex; align-items: center; background-color: #581c87; color: #f0abfc; font-weight: bold; font-size: 12px; padding: 2px 8px; border-radius: 4px; border: 1px solid #c084fc; margin-right: 4px; width: auto; height: auto; }
     .badge-as-intersect { display: inline-flex; align-items: center; background: linear-gradient(135deg, #7c3aed 0%, #4c1d95 100%); color: #f5f3ff; font-weight: 900; font-size: 12px; padding: 2px 8px; border-radius: 4px; border: 1px solid #a78bfa; margin-right: 4px; width: auto; height: auto; }
-    .badge-top3-win { display: inline-flex; align-items: center; background: linear-gradient(135deg, #b91c1c 0%, #7c2d12 50%, #d97706 100%); color: #ffffff; font-weight: 900; font-size: 12.5px; padding: 3px 10px; border-radius: 4px; border: 2px solid #fef08a; margin-right: 5px; box-shadow: 0 0 12px rgba(250,204,21,0.8); width: auto; height: auto; }
-
-    .badge-complete-cut { display: inline-flex; align-items: center; background: #1f2937; color: #9ca3af; font-weight: bold; font-size: 12px; padding: 2px 8px; border-radius: 4px; border: 1px dashed #6b7280; margin-right: 4px; }
-    .badge-zero5-fade { display: inline-flex; align-items: center; background: #374151; color: #d1d5db; font-weight: bold; font-size: 12px; padding: 2px 8px; border-radius: 4px; border: 1px solid #6b7280; margin-right: 4px; }
-    .badge-zero5-keep { display: inline-flex; align-items: center; background: linear-gradient(135deg, #0f766e 0%, #059669 100%); color: #ecfdf5; font-weight: 900; font-size: 12px; padding: 2px 8px; border-radius: 4px; border: 1px solid #6ee7b7; margin-right: 4px; }
-
-    .badge-course-win { display: inline-flex; align-items: center; background: linear-gradient(135deg, #b91c1c 0%, #ef4444 100%); color: #fff; font-weight: 900; font-size: 12.5px; padding: 3px 10px; border-radius: 6px; border: 2px solid #fca5a5; margin-right: 5px; box-shadow: 0 0 10px rgba(239, 68, 68, 0.7); width: auto; height: auto; }
+    .badge-top3-win { display: inline-flex; align-items: center; background: linear-gradient(135deg, #b91c1c 0%, #7c2d12 50%, #d97706 100%); color: #ffffff; font-weight: 900; font-size: 12.5px; padding: 2px 8px; border-radius: 4px; border: 2px solid #fef08a; margin-right: 5px; box-shadow: 0 0 12px rgba(250,204,21,0.8); width: auto; height: auto; }
+    .badge-complete-cut { display: inline-flex; align-items: center; background: #1f2937; color: #9ca3af; font-weight: bold; font-size: 12px; padding: 2px 8px; border-radius: 4px; border: 1px dashed #6b7280; margin-right: 4px; width: auto; height: auto; }
+    .badge-zero5-fade { display: inline-flex; align-items: center; background: #374151; color: #d1d5db; font-weight: bold; font-size: 12px; padding: 2px 8px; border-radius: 4px; border: 1px solid #6b7280; margin-right: 4px; width: auto; height: auto; }
+    .badge-zero5-keep { display: inline-flex; align-items: center; background: linear-gradient(135deg, #0f766e 0%, #059669 100%); color: #ecfdf5; font-weight: 900; font-size: 12px; padding: 2px 8px; border-radius: 4px; border: 1px solid #6ee7b7; margin-right: 4px; width: auto; height: auto; }
+    .badge-course-win { display: inline-flex; align-items: center; background: linear-gradient(135deg, #b91c1c 0%, #ef4444 100%); color: #fff; font-weight: 900; font-size: 12.5px; padding: 2px 8px; border-radius: 6px; border: 2px solid #fca5a5; margin-right: 5px; box-shadow: 0 0 10px rgba(239, 68, 68, 0.7); width: auto; height: auto; }
     .badge-course-place { display: inline-flex; align-items: center; background: linear-gradient(135deg, #047857 0%, #10b981 100%); color: #fff; font-weight: 900; font-size: 12px; padding: 2px 8px; border-radius: 4px; border: 1px solid #6ee7b7; margin-right: 4px; box-shadow: 0 0 8px rgba(16, 185, 129, 0.5); width: auto; height: auto; }
     .badge-course-ana { display: inline-flex; align-items: center; background: linear-gradient(135deg, #7c3aed 0%, #8b5cf6 100%); color: #fff; font-weight: 900; font-size: 12px; padding: 2px 8px; border-radius: 4px; border: 1px solid #c4b5fd; margin-right: 4px; box-shadow: 0 0 8px rgba(139, 92, 246, 0.5); width: auto; height: auto; }
-
-    .badge-new-same-hit { display: inline-flex; align-items: center; background: linear-gradient(135deg, #be123c 0%, #f59e0b 100%); color: #ffffff; font-weight: 900; font-size: 12.5px; padding: 3px 10px; border-radius: 6px; border: 2px solid #fef08a; margin-right: 5px; box-shadow: 0 0 12px rgba(245, 158, 11, 0.75); width: auto; height: auto; }
-    .badge-new-same-axis { display: inline-flex; align-items: center; background: linear-gradient(135deg, #0f766e 0%, #0284c7 100%); color: #ffffff; font-weight: 900; font-size: 12px; padding: 2px 9px; border-radius: 5px; border: 1px solid #7dd3fc; margin-right: 4px; box-shadow: 0 0 8px rgba(14, 165, 233, 0.55); width: auto; height: auto; }
-
+    .badge-new-same-hit { display: inline-flex; align-items: center; background: linear-gradient(135deg, #be123c 0%, #f59e0b 100%); color: #ffffff; font-weight: 900; font-size: 12.5px; padding: 2px 8px; border-radius: 6px; border: 2px solid #fef08a; margin-right: 5px; box-shadow: 0 0 12px rgba(245, 158, 11, 0.75); width: auto; height: auto; }
+    .badge-new-same-axis { display: inline-flex; align-items: center; background: linear-gradient(135deg, #0f766e 0%, #0284c7 100%); color: #ffffff; font-weight: 900; font-size: 12px; padding: 2px 8px; border-radius: 5px; border: 1px solid #7dd3fc; margin-right: 4px; box-shadow: 0 0 8px rgba(14, 165, 233, 0.55); width: auto; height: auto; }
     .badge-golden-combo { display: inline-flex; align-items: center; background: linear-gradient(135deg, #991b1b 0%, #d97706 100%); color: #fef08a; font-weight: 900; font-size: 12px; padding: 2px 8px; border-radius: 4px; border: 1px solid #fde047; margin-right: 4px; box-shadow: 0 0 8px rgba(245,158,11,0.5); width: auto; height: auto; }
     .badge-value-combo { display: inline-flex; align-items: center; background: linear-gradient(135deg, #065f46 0%, #0284c7 100%); color: #e0f2fe; font-weight: 900; font-size: 12px; padding: 2px 8px; border-radius: 4px; border: 1px solid #7dd3fc; margin-right: 4px; width: auto; height: auto; }
     .badge-danger-fan { display: inline-flex; align-items: center; background-color: #7f1d1d; color: #fca5a5; font-weight: 900; font-size: 12px; padding: 2px 8px; border-radius: 4px; border: 1px solid #ef4444; margin-right: 4px; width: auto; height: auto; }
@@ -298,7 +295,7 @@ st.markdown("""
     .badge-f-eval-s { display: inline-flex; align-items: center; background: linear-gradient(135deg, #7c2d12 0%, #dc2626 100%); color: #fff; font-weight: 900; font-size: 12px; padding: 2px 8px; border-radius: 4px; border: 1px solid #f87171; margin-right: 4px; box-shadow: 0 0 8px rgba(239,68,68,0.5); width: auto; height: auto; }
     .badge-f-eval-a { display: inline-flex; align-items: center; background: linear-gradient(135deg, #b45309 0%, #d97706 100%); color: #fff; font-weight: 900; font-size: 12px; padding: 2px 8px; border-radius: 4px; border: 1px solid #fde68a; margin-right: 4px; width: auto; height: auto; }
     .badge-f-eval-b { display: inline-flex; align-items: center; background: #2563eb; color: #fff; font-weight: bold; font-size: 12px; padding: 2px 8px; border-radius: 4px; border: 1px solid #93c5fd; margin-right: 4px; width: auto; height: auto; }
-    .badge-jockey-same-umaban { display: inline-flex; align-items: center; background: linear-gradient(135deg, #b45309 0%, #d97706 100%); color: #fff; font-weight: 900; font-size: 12.5px; padding: 3px 10px; border-radius: 4px; border: 1px solid #fde68a; margin-right: 6px; box-shadow: 0 0 10px rgba(245,158,11,0.7); width: auto; height: auto; }
+    .badge-jockey-same-umaban { display: inline-flex; align-items: center; background: linear-gradient(135deg, #b45309 0%, #d97706 100%); color: #fff; font-weight: 900; font-size: 12.5px; padding: 2px 8px; border-radius: 4px; border: 1px solid #fde68a; margin-right: 6px; box-shadow: 0 0 10px rgba(245,158,11,0.7); width: auto; height: auto; }
     .val-rank-1 { color: #ffffff; background-color: #d97706; font-weight: bold; padding: 1px 6px; border-radius: 4px; border: 1px solid #fde68a; }
     .val-rank-2 { color: #ffffff; background-color: #2563eb; font-weight: bold; padding: 1px 6px; border-radius: 4px; border: 1px solid #93c5fd; }
     .val-rank-3 { color: #ffffff; background-color: #047857; font-weight: bold; padding: 1px 6px; border-radius: 4px; border: 1px solid #6ee7b7; }
@@ -310,14 +307,16 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
+# 11指数の固定優先順（スキル12.4）
+INDEX_ORDER_11 = [
+    "F", "S", "ARM", "TUA", "Fup2",
+    "坂路調", "坂路血", "時計血", "コース連", "血統連", "バランス"
+]
+
 ACE_TRAINERS = ['藤原', '杉山', '矢作', '中内田', '木村', '堀', '友道', '池添', '吉岡', '大竹', '斉藤', '音無', '国枝']
 MAJOR_VENUES = {"東京", "中山", "京都", "阪神", "中京"}
+LOCAL_EXCLUDED_FUP2 = {"福島", "新潟", "小倉"}
 
-# ==============================================================
-# 2026年全データ（3,078R・42,002頭）12区分（競馬場タイプ×芝ダ×距離帯）
-# 縮小補正済み（K=50）実勝率・実複勝率テーブル
-# 値: (補正勝率%, 補正複勝率%, サンプル頭数)
-# ==============================================================
 EV_12CELL_TABLE = {
     'AS交差×F≧72': {
         ('主要5場', '芝', '短距離'): (29.6, 68.1, 23),
@@ -668,13 +667,89 @@ COURSE_ANA_PATTERNS = [
 ]
 
 def clean_str(val):
-    if pd.isnull(val): return ""
-    return str(val).strip().replace("*", "").replace("$", "").replace(" ", "").replace(" ", "")
+    if pd.isnull(val):
+        return ""
+    return unicodedata.normalize('NFKC', str(val)).strip().replace("*", "").replace("$", "").replace(" ", "").replace("\u3000", "")
 
 def norm_mark(val):
     """全角のＣ・Ｎ・Ｚ・ＭやＢを半角大文字に確実に正規化"""
-    if pd.isnull(val): return ""
+    if pd.isnull(val):
+        return ""
     return unicodedata.normalize('NFKC', str(val)).strip().upper()
+
+def pick_col(row, candidates, default=None):
+    for c in candidates:
+        if c in row.index and pd.notnull(row[c]) and str(row[c]).strip() != "":
+            return row[c]
+    return default
+
+def parse_jockey_pair(pair_str, current_jockey):
+    """前走騎手・今走騎手列から (prev_jockey, curr_jockey, is_same_jockey) を返す"""
+    cur_c = clean_str(current_jockey)
+    raw = unicodedata.normalize('NFKC', str(pair_str or "")).strip()
+    if not raw:
+        return "", cur_c, False
+    parts = re.split(r'(?:→|->|⇒|/|／|,)', raw)
+    parts = [clean_str(p) for p in parts if clean_str(p)]
+    if len(parts) >= 2:
+        prev_j, curr_j = parts[0], parts[-1]
+        if not cur_c:
+            cur_c = curr_j
+        return prev_j, cur_c, (prev_j != "" and prev_j == cur_c)
+    prev_j = parts[0]
+    return prev_j, cur_c, (prev_j != "" and cur_c != "" and prev_j == cur_c)
+
+def is_upper_class_3win_to_gi(class_str):
+    s = unicodedata.normalize('NFKC', str(class_str or "")).upper()
+    if any(k in s for k in ["3勝", "1600万", "OP", "オープン", "L", "リステッド", "G1", "G2", "G3", "GI", "GII", "GIII"]):
+        return True
+    return False
+
+def is_lower_to_3win_class(class_str):
+    s = unicodedata.normalize('NFKC', str(class_str or "")).upper()
+    if any(k in s for k in ["未勝利", "新馬", "1勝", "500万", "2勝", "1000万", "3勝", "1600万"]):
+        return True
+    if not s or s == "1勝クラス":
+        return True
+    return False
+
+def evaluate_fup2_jockey_pattern(r, venue_name, class_name):
+    """
+    FINISH-UP2（Fup2 = 6〜7）狙い目ロジック（スキル12.4）
+    ① 継続騎乗・上級クラス狙い：継続騎乗 × Fup2(6〜7) × 3勝〜GI × 前走2〜5着（1番人気は最上位強調）
+    ② テン乗り・下級〜準OPクラス狙い：テン乗り × Fup2(6〜7) × 未勝利〜3勝 × 前走1着除外 × 福島・新潟・小倉除外
+    """
+    fup_val = int(pd.to_numeric(r.get('Fup2', 0), errors='coerce') or 0)
+    if fup_val not in (6, 7):
+        return 0.0, False, None
+
+    prev_rk_raw = re.sub(r'[^\d]', '', str(r.get('前走着順', '') or ''))
+    prev_rk = int(prev_rk_raw) if prev_rk_raw else None
+    pop = int(pd.to_numeric(r.get('人気順位', 99), errors='coerce') or 99)
+
+    pair_str = r.get('前走騎手・今走騎手', '')
+    curr_j = r.get('騎手', '')
+    prev_j, _, is_same = parse_jockey_pair(pair_str, curr_j)
+    has_jockey_info = bool(prev_j or pair_str)
+
+    # ① 継続騎乗・上級クラス狙い
+    if is_same and is_upper_class_3win_to_gi(class_name) and (prev_rk is not None and 2 <= prev_rk <= 5):
+        if pop == 1:
+            return 60.0, True, "👑🔥【FUP2継続×上級×1人気】特注軸 (前走2〜5着・Fup2=6〜7)"
+        return 45.0, True, f"🎯【FUP2継続×上級狙い】継続騎乗×Fup2={fup_val}×前走{prev_rk}着"
+
+    # ② テン乗り・下級〜準OPクラス狙い
+    is_ten_nori = (not is_same) if has_jockey_info else False
+    if (
+        is_ten_nori
+        and is_lower_to_3win_class(class_name)
+        and (prev_rk is None or prev_rk != 1)
+        and (venue_name not in LOCAL_EXCLUDED_FUP2)
+    ):
+        prev_txt = f"前走{prev_rk}着" if prev_rk is not None else "前走着順未入力"
+        return 45.0, True, f"🚀【FUP2テン乗り×下級〜3勝狙い】テン乗り×Fup2={fup_val}×{prev_txt} (非福島新潟小倉)"
+
+    return 0.0, False, None
 
 def get_12cell_key(venue_name, track_type, dist_val):
     vt = "主要5場" if venue_name in MAJOR_VENUES else "ローカル5場"
@@ -698,9 +773,11 @@ def calc_odds_borders(win_rate_pct, place_rate_pct):
     return b_win_100, b_win_110, b_place_100
 
 def normalize_date_key(val, default_year=2026):
-    if pd.isnull(val): return None
+    if pd.isnull(val):
+        return None
     s = unicodedata.normalize('NFKC', str(val)).strip()
-    if not s or s == "日付": return None
+    if not s or s == "日付":
+        return None
 
     digits = re.sub(r'\D', '', s)
     if len(digits) == 8:
@@ -711,7 +788,8 @@ def normalize_date_key(val, default_year=2026):
     parts = [p for p in re.split(r'[/\-\.]', s) if p.isdigit()]
     if len(parts) == 3:
         y, m, d = int(parts[0]), int(parts[1]), int(parts[2])
-        if y < 100: y += 2000
+        if y < 100:
+            y += 2000
         if 2000 <= y <= 2100 and 1 <= m <= 12 and 1 <= d <= 31:
             return y * 10000 + m * 100 + d
     elif len(parts) == 2:
@@ -728,7 +806,8 @@ def normalize_date_key(val, default_year=2026):
     return None
 
 def format_date_ymd(ymd_int):
-    if not ymd_int: return "不明"
+    if not ymd_int:
+        return "不明"
     y = ymd_int // 10000
     m = (ymd_int % 10000) // 100
     d = ymd_int % 100
@@ -739,6 +818,7 @@ def read_csv_any_enc(path):
         try:
             df = pd.read_csv(path, encoding=enc, low_memory=False)
             if not df.empty:
+                df.columns = [unicodedata.normalize('NFKC', str(c)).strip() for c in df.columns]
                 return df
         except Exception:
             continue
@@ -841,7 +921,8 @@ def get_cushion_category(cushion_val, venue_name):
         else: return "10.0-10.4 高"
     elif venue_name in ["中山", "中京"]:
         if c_val <= 9.3: return "やや低め8.6-9.4"
-        elif c_val >= 10.0: return ">=10.5 超高" if c_val >= 10.5 else "10.0-10.4 高"
+        elif c_val >= 10.5: return ">=10.5 超高"
+        elif c_val >= 10.0: return "10.0-10.4 高"
         else: return "9.5-9.9 標準高"
     elif venue_name == "福島":
         if c_val <= 8.7: return "<=8.5低"
@@ -875,20 +956,29 @@ def parse_and_judge_lap(l1_val, l2_val, t4_val):
         l1 = float(l1_val) if pd.notnull(l1_val) else 0.0
         l2 = float(l2_val) if pd.notnull(l2_val) else 0.0
         t4 = float(t4_val) if pd.notnull(t4_val) else 99.0
-    except:
+    except Exception:
         return "判定不能", "#374151"
 
-    if t4 > 56.0 or l1 > 13.0 or l1 <= 0: return "基準外(軽め)", "#374151"
+    if t4 > 56.0 or l1 > 13.0 or l1 <= 0:
+        return "基準外(軽め)", "#374151"
     if l1 < l2:
-        if l1 <= 11.9: return "A3 (終い11秒台加速🔥)", "#dc2626"
-        elif 12.0 <= l2 <= 12.9 and 12.0 <= l1 <= 12.9: return "A2 (終い2Fともに12秒台加速)", "#d97706"
-        elif l2 >= 13.0 and 12.0 <= l1 <= 12.9: return "A1 (終いのみ12秒台加速)", "#2563eb"
-        else: return "A型 (加速)", "#047857"
+        if l1 <= 11.9:
+            return "A3 (終い11秒台加速🔥)", "#dc2626"
+        elif 12.0 <= l2 <= 12.9 and 12.0 <= l1 <= 12.9:
+            return "A2 (終い2Fともに12秒台加速)", "#d97706"
+        elif l2 >= 13.0 and 12.0 <= l1 <= 12.9:
+            return "A1 (終いのみ12秒台加速)", "#2563eb"
+        else:
+            return "A型 (加速)", "#047857"
     else:
-        if l2 <= 11.9: return "B3 (2F目11秒台減速)", "#7c2d12"
-        elif 12.0 <= l2 <= 12.9 and 12.0 <= l1 <= 12.9: return "B2 (終い2Fともに12秒台減速)", "#4b5563"
-        elif 12.0 <= l2 <= 12.9 and l1 >= 13.0: return "B1 (2Fのみ12秒台減速)", "#4b5563"
-        else: return "B型 (減速)", "#374151"
+        if l2 <= 11.9:
+            return "B3 (2F目11秒台減速)", "#7c2d12"
+        elif 12.0 <= l2 <= 12.9 and 12.0 <= l1 <= 12.9:
+            return "B2 (終い2Fともに12秒台減速)", "#4b5563"
+        elif 12.0 <= l2 <= 12.9 and l1 >= 13.0:
+            return "B1 (2Fのみ12秒台減速)", "#4b5563"
+        else:
+            return "B型 (減速)", "#374151"
 
 def filter_training_by_date(tr_df, target_ymd):
     if tr_df.empty or not target_ymd:
@@ -1042,7 +1132,7 @@ def evaluate_f_index_strict(r, race_subset):
     try:
         f_val = float(r.get('F', 0.0) or 0.0)
         f_rk = int(r.get('F順位', 99) or 99)
-    except:
+    except Exception:
         return "非該当", 0
     cond_a = (f_val >= 66.0)
     cond_b = (f_rk <= 3)
@@ -1055,14 +1145,20 @@ def evaluate_f_index_strict(r, race_subset):
             top_diffs = diffs.sort_values(ascending=False).head(top_20_pct_n)
             my_diff = f_val - f_mean
             cond_c = (my_diff in top_diffs.values) or (my_diff >= top_diffs.min() if not top_diffs.empty else False)
-        else: cond_c = False
-    except: cond_c = False
+        else:
+            cond_c = False
+    except Exception:
+        cond_c = False
 
     score = sum([1 for x in [cond_a, cond_b, cond_c] if x])
-    if score == 3: return "S評価", 3
-    elif score == 2: return "A評価", 2
-    elif score == 1: return "B評価", 1
-    else: return "非該当", 0
+    if score == 3:
+        return "S評価", 3
+    elif score == 2:
+        return "A評価", 2
+    elif score == 1:
+        return "B評価", 1
+    else:
+        return "非該当", 0
 
 def get_race_balance_level(race_subset, track_type, class_name):
     try:
@@ -1070,11 +1166,13 @@ def get_race_balance_level(race_subset, track_type, class_name):
         f_top3_df = race_subset[pd.to_numeric(race_subset['F順位'], errors='coerce') <= 3]
         s_vals = pd.to_numeric(s_top3_df['S'], errors='coerce').dropna()
         f_vals = pd.to_numeric(f_top3_df['F'], errors='coerce').dropna()
-        if s_vals.empty: s_vals = pd.to_numeric(race_subset['S'], errors='coerce').dropna().sort_values(ascending=False).head(3)
-        if f_vals.empty: f_vals = pd.to_numeric(race_subset['F'], errors='coerce').dropna().sort_values(ascending=False).head(3)
+        if s_vals.empty:
+            s_vals = pd.to_numeric(race_subset['S'], errors='coerce').dropna().sort_values(ascending=False).head(3)
+        if f_vals.empty:
+            f_vals = pd.to_numeric(race_subset['F'], errors='coerce').dropna().sort_values(ascending=False).head(3)
         s_avg_top3 = s_vals.mean() if len(s_vals) > 0 else 50.0
         f_avg_top3 = f_vals.mean() if len(f_vals) > 0 else 60.0
-    except:
+    except Exception:
         return "標準", "標準"
 
     r_uid_str = str(race_subset['race_uid'].iloc[0]) if not race_subset.empty and 'race_uid' in race_subset.columns else ""
@@ -1082,15 +1180,23 @@ def get_race_balance_level(race_subset, track_type, class_name):
     r_no = int(m_rn.group()) if m_rn else 1
 
     if track_type == "芝":
-        if "重賞" in class_name or "G" in class_name: s_low, s_high, f_low, f_high = 53.7, 56.7, 66.0, 68.3
-        elif "OP" in class_name or "L" in class_name or "オープン" in class_name or r_no == 11: s_low, s_high, f_low, f_high = 53.3, 56.0, 62.7, 65.0
-        elif "2勝" in class_name or "3勝" in class_name or r_no in [9, 10]: s_low, s_high, f_low, f_high = 53.3, 55.7, 64.0, 66.0
-        else: s_low, s_high, f_low, f_high = 52.3, 55.3, 62.6, 65.0
+        if "重賞" in class_name or "G" in class_name:
+            s_low, s_high, f_low, f_high = 53.7, 56.7, 66.0, 68.3
+        elif "OP" in class_name or "L" in class_name or "オープン" in class_name or r_no == 11:
+            s_low, s_high, f_low, f_high = 53.3, 56.0, 62.7, 65.0
+        elif "2勝" in class_name or "3勝" in class_name or r_no in [9, 10]:
+            s_low, s_high, f_low, f_high = 53.3, 55.7, 64.0, 66.0
+        else:
+            s_low, s_high, f_low, f_high = 52.3, 55.3, 62.6, 65.0
     else:
-        if "重賞" in class_name or "G" in class_name: s_low, s_high, f_low, f_high = 57.0, 58.3, 64.0, 67.3
-        elif "OP" in class_name or "L" in class_name or "オープン" in class_name or r_no == 11: s_low, s_high, f_low, f_high = 53.7, 56.3, 63.7, 66.0
-        elif "2勝" in class_name or "3勝" in class_name or r_no in [9, 10]: s_low, s_high, f_low, f_high = 54.3, 56.7, 63.7, 65.7
-        else: s_low, s_high, f_low, f_high = 53.7, 56.0, 62.0, 64.3
+        if "重賞" in class_name or "G" in class_name:
+            s_low, s_high, f_low, f_high = 57.0, 58.3, 64.0, 67.3
+        elif "OP" in class_name or "L" in class_name or "オープン" in class_name or r_no == 11:
+            s_low, s_high, f_low, f_high = 53.7, 56.3, 63.7, 66.0
+        elif "2勝" in class_name or "3勝" in class_name or r_no in [9, 10]:
+            s_low, s_high, f_low, f_high = 54.3, 56.7, 63.7, 65.7
+        else:
+            s_low, s_high, f_low, f_high = 53.7, 56.0, 62.0, 64.3
 
     s_level = "高" if s_avg_top3 >= s_high else ("低" if s_avg_top3 <= s_low else "標準")
     f_level = "高" if f_avg_top3 >= f_high else ("低" if f_avg_top3 <= f_low else "標準")
@@ -1122,29 +1228,60 @@ def judge_race_volatility(race_df, s_lvl, f_lvl):
     reasons = []
 
     if s_lvl == '低' and f_lvl == '低':
-        if is_newcomer and f1_c_rk == 1: solid_score += 2; reasons.append("新馬戦×F1位馬がコース連1位も独占し適性突出")
-        elif f_gap12 >= 15.0: solid_score += 1; reasons.append(f"両低水準だがF1位が2位に+{f_gap12:.0f}ptの大差")
-        else: chaos_score += 3; reasons.append("S・Fとも低水準（波乱傾向）")
+        if is_newcomer and f1_c_rk == 1:
+            solid_score += 2
+            reasons.append("新馬戦×F1位馬がコース連1位も独占し適性突出")
+        elif f_gap12 >= 15.0:
+            solid_score += 1
+            reasons.append(f"両低水準だがF1位が2位に+{f_gap12:.0f}ptの大差")
+        else:
+            chaos_score += 3
+            reasons.append("S・Fとも低水準（波乱傾向）")
     elif s_lvl == '低':
-        if f1_s_rk >= 6 and f1_val < 72.0: chaos_score += 3; reasons.append(f"S低水準×F1位のS順位が{f1_s_rk}位（人気でも割引）")
-        elif f1_val >= 72.0 or (f1_val >= 68.0 and f_diff_25 >= 8.0 and f1_s_rk <= 5 and (f1_c_rk <= 3 or f1_k_rk <= 3 or as_cnt >= 2)): solid_score += 3; reasons.append(f"S低水準×F1位({f1_val:.0f})が絶対値・相手差とも抜けS5位以内確保")
-        else: chaos_score += 2; reasons.append("S低水準だがF上位馬に適性裏付け不足")
+        if f1_s_rk >= 6 and f1_val < 72.0:
+            chaos_score += 3
+            reasons.append(f"S低水準×F1位のS順位が{f1_s_rk}位（人気でも割引）")
+        elif f1_val >= 72.0 or (f1_val >= 68.0 and f_diff_25 >= 8.0 and f1_s_rk <= 5 and (f1_c_rk <= 3 or f1_k_rk <= 3 or as_cnt >= 2)):
+            solid_score += 3
+            reasons.append(f"S低水準×F1位({f1_val:.0f})が絶対値・相手差とも抜けS5位以内確保")
+        else:
+            chaos_score += 2
+            reasons.append("S低水準だがF上位馬に適性裏付け不足")
     elif f_lvl == '低':
-        if s1_val >= 60.0 and s1_f_rk <= 3: solid_score += 3; reasons.append(f"F低水準×S1位({s1_val:.0f})がS60以上＆F3位以内で抜ける")
-        elif f_diff_25 >= 11.0 and s1_val >= 55.0: solid_score += 2; reasons.append(f"F低水準だがF1位が相手2〜5位平均に+{f_diff_25:.1f}ptの大差")
-        else: chaos_score += 3; reasons.append(f"F低水準×S1位が割引条件に合致")
+        if s1_val >= 60.0 and s1_f_rk <= 3:
+            solid_score += 3
+            reasons.append(f"F低水準×S1位({s1_val:.0f})がS60以上＆F3位以内で抜ける")
+        elif f_diff_25 >= 11.0 and s1_val >= 55.0:
+            solid_score += 2
+            reasons.append(f"F低水準だがF1位が相手2〜5位平均に+{f_diff_25:.1f}ptの大差")
+        else:
+            chaos_score += 3
+            reasons.append("F低水準×S1位が割引条件に合致")
     else:
         has_aptitude = (f1_c_rk <= 3) or (f1_k_rk <= 3)
-        if f1_val >= 70.0 and f_diff_25 >= 6.0 and has_aptitude and f1_in != 0: solid_score += 3; reasons.append(f"高水準×F1位({f1_val:.0f})が相手差+{f_diff_25:.1f}pt＆適性上位の鉄板条件")
-        elif f1_val >= 71.0 and f_gap12 >= 8.0: solid_score += 3; reasons.append(f"高水準×F1位({f1_val:.0f})が2位に+{f_gap12:.0f}ptの能力断層")
+        if f1_val >= 70.0 and f_diff_25 >= 6.0 and has_aptitude and f1_in != 0:
+            solid_score += 3
+            reasons.append(f"高水準×F1位({f1_val:.0f})が相手差+{f_diff_25:.1f}pt＆適性上位の鉄板条件")
+        elif f1_val >= 71.0 and f_gap12 >= 8.0:
+            solid_score += 3
+            reasons.append(f"高水準×F1位({f1_val:.0f})が2位に+{f_gap12:.0f}ptの能力断層")
         else:
-            if not has_aptitude: chaos_score += 2; reasons.append(f"高水準だがF1位に適性裏付けなし")
-            if f_diff_25 < 6.0 or f_gap12 <= 1.0: chaos_score += 2; reasons.append(f"高水準で上位密集の潰し合い(差{f_gap12:.0f}pt)")
-            if f1_in == 0: chaos_score += 2; reasons.append("F1位が前走馬券内0頭(印=0)で信頼度低下")
+            if not has_aptitude:
+                chaos_score += 2
+                reasons.append("高水準だがF1位に適性裏付けなし")
+            if f_diff_25 < 6.0 or f_gap12 <= 1.0:
+                chaos_score += 2
+                reasons.append(f"高水準で上位密集の潰し合い(差{f_gap12:.0f}pt)")
+            if f1_in == 0:
+                chaos_score += 2
+                reasons.append("F1位が前走馬券内0頭(印=0)で信頼度低下")
 
-    if solid_score >= 2 and chaos_score == 0: return ("🔒 堅い（順当・軸信頼） [検証実績: 1番人気複勝率88.2% / F1位複勝率82.4% / 波乱率0%]", "🔒【堅い:軸信頼】", " / ".join(reasons) + " ➔ 本命・F1位からの単勝・馬単・絞った連系勝負推奨", "vol-banner-solid")
-    elif chaos_score >= 3: return ("🌪️ 荒れる（波乱・穴狙い） [検証実績: 波乱発生率73.3% / 1番人気複勝率20.0%(危険)]", "🌪️【波乱:穴狙い】", " / ".join(reasons) + " ➔ 人気馬過信禁物！コース連1位×S上位や特注穴からの3連複手広め推奨", "vol-banner-chaos")
-    else: return ("⚖️ 標準〜小波乱（ヒモ荒れ注意） [検証実績: 軸は堅実も2〜3着に中穴台頭]", "⚖️【標準:ヒモ荒れ】", " / ".join(reasons) + " ➔ A群上位を軸にしつつ3列目・ワイド保険に中穴を絡める構成推奨", "vol-banner-std")
+    if solid_score >= 2 and chaos_score == 0:
+        return ("🔒 堅い（順当・軸信頼） [検証実績: 1番人気複勝率88.2% / F1位複勝率82.4% / 波乱率0%]", "🔒【堅い:軸信頼】", " / ".join(reasons) + " ➔ 本命・F1位からの単勝・馬単・絞った連系勝負推奨", "vol-banner-solid")
+    elif chaos_score >= 3:
+        return ("🌪️ 荒れる（波乱・穴狙い） [検証実績: 波乱発生率73.3% / 1番人気複勝率20.0%(危険)]", "🌪️【波乱:穴狙い】", " / ".join(reasons) + " ➔ 人気馬過信禁物！コース連1位×S上位や特注穴からの3連複手広め推奨", "vol-banner-chaos")
+    else:
+        return ("⚖️ 標準〜小波乱（ヒモ荒れ注意） [検証実績: 軸は堅実も2〜3着に中穴台頭]", "⚖️【標準:ヒモ荒れ】", " / ".join(reasons) + " ➔ A群上位を軸にしつつ3列目・ワイド保険に中穴を絡める構成推奨", "vol-banner-std")
 
 def evaluate_top3_win_pattern(r):
     f_val = float(pd.to_numeric(r.get('F', 0.0), errors='coerce') or 0.0)
@@ -1158,12 +1295,18 @@ def evaluate_top3_win_pattern(r):
     is_as = (f_rk <= 3) and (s_rk <= 3)
     is_triple = (f_rk == 1) and (s_rk <= 3) and (c_rk <= 3)
 
-    if f_val >= 72.0 and style == '後' and weight >= 500.0: return 1, 45.5, 72.7, "👑【驚異の勝率1位:45.5%】F≧72×追込×500kg超"
-    if c_mark != "" and is_as and style == '先' and 0 < weight <= 459.0: return 2, 42.5, 55.0, f"👑【驚異の勝率2位:42.5%】C({c_mark})×AS交差×先行×軽量"
-    if f_val >= 72.0 and style == '中' and 0 < weight <= 459.0: return 3, 42.2, 73.4, "👑【驚異の勝率3位:42.2%】F≧72×中団×軽量"
-    if is_triple and style == '中' and 0 < weight <= 459.0: return 4, 42.1, 63.2, "🔥【特注:42.1%】極限3重交差×中団×軽量"
-    if f_val >= 72.0 and style == '先' and 0 < weight <= 459.0: return 4, 41.7, 77.1, "🔥【特注:41.7%】F≧72×先行×軽量"
-    if f_val >= 72.0 and style == '先' and weight >= 500.0: return 4, 37.5, 70.8, "🔥【特注:37.5%】F≧72×先行×500kg超"
+    if f_val >= 72.0 and style == '後' and weight >= 500.0:
+        return 1, 45.5, 72.7, "👑【驚異の勝率1位:45.5%】F≧72×追込×500kg超"
+    if c_mark != "" and is_as and style == '先' and 0 < weight <= 459.0:
+        return 2, 42.5, 55.0, f"👑【驚異の勝率2位:42.5%】C({c_mark})×AS交差×先行×軽量"
+    if f_val >= 72.0 and style == '中' and 0 < weight <= 459.0:
+        return 3, 42.2, 73.4, "👑【驚異の勝率3位:42.2%】F≧72×中団×軽量"
+    if is_triple and style == '中' and 0 < weight <= 459.0:
+        return 4, 42.1, 63.2, "🔥【特注:42.1%】極限3重交差×中団×軽量"
+    if f_val >= 72.0 and style == '先' and 0 < weight <= 459.0:
+        return 4, 41.7, 77.1, "🔥【特注:41.7%】F≧72×先行×軽量"
+    if f_val >= 72.0 and style == '先' and weight >= 500.0:
+        return 4, 37.5, 70.8, "🔥【特注:37.5%】F≧72×先行×500kg超"
     return 0, 0.0, 0.0, ""
 
 def evaluate_course_specific_patterns(r, venue_name, track_type, dist_val):
@@ -1174,7 +1317,14 @@ def evaluate_course_specific_patterns(r, venue_name, track_type, dist_val):
     fup_val = pd.to_numeric(r.get('Fup2', 0), errors='coerce')
     fup_rk = int(pd.to_numeric(r.get('Fup2順位', 99), errors='coerce') or 99)
 
-    conds = { "F1位": f_rk == 1, "S1位": s_rk == 1, "TUA1位": tua_rk == 1, "ARM1位": arm_rk == 1, "Fup1位": fup_rk == 1, "Fup2_6以上": fup_val >= 6 }
+    conds = {
+        "F1位": f_rk == 1,
+        "S1位": s_rk == 1,
+        "TUA1位": tua_rk == 1,
+        "ARM1位": arm_rk == 1,
+        "Fup1位": fup_rk == 1,
+        "Fup2_6以上": fup_val >= 6
+    }
 
     win_flag, place_flag, ana_flag = False, False, False
     bonuses, labels = [], []
@@ -1185,30 +1335,29 @@ def evaluate_course_specific_patterns(r, venue_name, track_type, dist_val):
             if conds.get(cond_key, False):
                 win_flag = True
                 lbl = f"👑【1着特注】{v}{t}{d if d>0 else ''}m×{cond_key} (勝率{rate}%)"
-                bonuses.append(pts); labels.append((lbl, "course-win"))
+                bonuses.append(pts)
+                labels.append((lbl, "course-win"))
 
     for v, t, d, cond_key, rate, pts in COURSE_PLACE_PATTERNS:
         if v == venue_name and t == track_type and (d == 0 or d == dist_val):
             if conds.get(cond_key, False):
                 place_flag = True
                 lbl = f"🎯【連軸鉄板】{v}{t}{d if d>0 else ''}m×{cond_key} (複勝率{rate}%)"
-                bonuses.append(pts); labels.append((lbl, "course-place"))
+                bonuses.append(pts)
+                labels.append((lbl, "course-place"))
 
     for v, t, d, cond_key, rate, pts in COURSE_ANA_PATTERNS:
         if v == venue_name and t == track_type and (d == 0 or d == dist_val):
             if conds.get(cond_key, False):
                 ana_flag = True
                 lbl = f"💣【穴馬覚醒】{v}{t}{d if d>0 else ''}m×{cond_key} (複勝率{rate}%)"
-                bonuses.append(pts); labels.append((lbl, "course-ana"))
+                bonuses.append(pts)
+                labels.append((lbl, "course-ana"))
 
     total_pts = sum(bonuses)
     return total_pts, win_flag, place_flag, ana_flag, labels
 
 def evaluate_annual_2026_12cell_ev(r, venue_name, track_type, dist_val, same_umaban_cnt=1):
-    """
-    2026年全データ（3,078R・42,002頭）の12区分（競馬場タイプ×芝ダ×距離帯）
-    縮小補正済み（K=50）実勝率・実複勝率と最低必要オッズ（期待値100% / 110%ボーダー）を算出する。
-    """
     f_val = float(pd.to_numeric(r.get('F', 0.0), errors='coerce') or 0.0)
     f_rk = int(pd.to_numeric(r.get('F順位', 99), errors='coerce') or 99)
     s_val = float(pd.to_numeric(r.get('S', 0.0), errors='coerce') or 0.0)
@@ -1231,7 +1380,6 @@ def evaluate_annual_2026_12cell_ev(r, venue_name, track_type, dist_val, same_uma
     is_cnzm = c_mark in ['C', 'N', 'Z', 'M']
     cnt5 = sum([1 for x in [f_rk, s_rk, fup_rk, arm_rk, tua_rk] if x <= 3])
 
-    # 主要5指数0個（17,000頭超の実証区分）
     if cnt5 == 0:
         if c_mark == 'N':
             wr, pr, lbl = 29.4, 47.1, "例外残し:指数0×N印"
@@ -1282,7 +1430,7 @@ def evaluate_annual_2026_12cell_ev(r, venue_name, track_type, dist_val, same_uma
             candidates.append((43.6, 14.5, "同馬番×W最速L1-1位", 55))
 
     candidates.sort(key=lambda x: (x[0], x[1]), reverse=True)
-    best_pr, best_wr, best_lbl, best_n = candidates[0]
+    best_pr, best_wr, best_lbl, _ = candidates[0]
 
     max_wr_cand = max(candidates, key=lambda x: x[1])
     if max_wr_cand[1] > best_wr:
@@ -1338,7 +1486,8 @@ def calc_upgraded_dynamic_score(r, race_subset, venue_name, track_type, dist_val
     elif f_eval_label == "B評価": score += 20.0
 
     in_val = pd.to_numeric(r.get('印', 2), errors='coerce')
-    if pd.isna(in_val): in_val = 2.0
+    if pd.isna(in_val):
+        in_val = 2.0
 
     if in_val == 0: score -= 50.0
     elif in_val == 1: score += 10.0
@@ -1348,7 +1497,8 @@ def calc_upgraded_dynamic_score(r, race_subset, venue_name, track_type, dist_val
     elif in_val >= 11: score += 110.0
 
     m2_val = pd.to_numeric(r.get('M2', 0), errors='coerce')
-    if not pd.isna(m2_val) and m2_val >= 5: score += min(m2_val * 8.0, 70.0)
+    if not pd.isna(m2_val) and m2_val >= 5:
+        score += min(m2_val * 8.0, 70.0)
 
     hc_rk = int(pd.to_numeric(r.get('坂路調順位', 99), errors='coerce') or 99)
     c_rk = int(pd.to_numeric(r.get('コース連順位', 99), errors='coerce') or 99)
@@ -1358,6 +1508,20 @@ def calc_upgraded_dynamic_score(r, race_subset, venue_name, track_type, dist_val
     nb_hits, stable_hits, combo_hits = [], [], []
     is_as_cross = (f_rk <= 3) and (s_rk <= 3)
     is_ace_stbl = any(ac in trainer for ac in ACE_TRAINERS)
+
+    # FINISH-UP2 継続騎乗／テン乗り狙い目加点
+    fup2_pts, is_fup2_target, fup2_lbl = evaluate_fup2_jockey_pattern(r, venue_name, class_name)
+    if is_fup2_target and fup2_lbl:
+        score += fup2_pts
+        combo_hits.append(("fup2_target", fup2_lbl))
+
+    # 重賞 × F指数66以上 × 今走テン乗り
+    pair_str = r.get('前走騎手・今走騎手', '')
+    prev_j, _, is_same_j = parse_jockey_pair(pair_str, r.get('騎手', ''))
+    is_ten_nori_any = (not is_same_j) if (prev_j or pair_str) else False
+    if ("重賞" in class_name or "G" in class_name) and f_val >= 66.0 and is_ten_nori_any:
+        score += 35.0
+        combo_hits.append(("golden", "🏆 重賞×F≧66×テン乗り特注"))
 
     if cnt5 >= 4 and f_rk == 1:
         score += 45.0
@@ -1379,14 +1543,6 @@ def calc_upgraded_dynamic_score(r, race_subset, venue_name, track_type, dist_val
     new_same_pts, is_same_strike, is_same_axis, same_labels, same_short_tags = evaluate_new_same_umaban_targets(r, same_umaban_cnt)
     score += new_same_pts
     combo_hits.extend(same_labels)
-
-    if venue_name == "京都" and track_type == "芝" and int(dist_val) == 2200:
-        if f_rk == 1 or f_val >= 70.0: score += 40.0; combo_hits.append(("golden", "🎯 京都芝2200特注: F1位/F≧70[複83〜85%]"))
-        if f_rk == 1 and c_rk <= 3: score += 35.0; combo_hits.append(("golden", "👑 京都芝2200絶対軸: F1位×コース連上位[複100%]"))
-        if run_style == "先" or is_as_cross: score += 20.0
-        elif run_style == "後": score -= 20.0; combo_hits.append(("value", "⚠️ 京都芝2200割引: 前走後方脚質"))
-        if 5 <= u_no <= 7: score += 25.0; combo_hits.append(("value", f"🎯 京都芝2200絶好枠({u_no}番)"))
-        elif u_no in [11, 13]: score -= 20.0
 
     if f_val >= 72.0: score += 65.0; combo_hits.append(("golden", "👑 鉄板級 F≧72 [年間複68.8%]"))
     elif f_val >= 70.0 and s_rk <= 3: score += 45.0; combo_hits.append(("golden", "🔥 極限クロス(F≧70×S上位)"))
@@ -1419,24 +1575,39 @@ def calc_upgraded_dynamic_score(r, race_subset, venue_name, track_type, dist_val
     if f_lvl_r == "低" and s_rk <= 3 and s_val >= 60.0 and f_rk <= 3: score += 35.0; combo_hits.append(("golden", "📘 NB信頼: F低水準×S≧60＆F上位"))
     elif f_lvl_r == "低" and s_rk <= 3 and f_rk >= 4: score -= 15.0; combo_hits.append(("value", "⚠️ NB割引: F低水準×S上位(F4位以下)"))
 
-    if track_type == 'ダ' and s_rk == 1 and weight >= 480: score += 50.0; nb_hits.append("🐎 ダートで食う(S1位・大型)")
+    if track_type == 'ダ' and s_rk == 1 and weight >= 480:
+        score += 50.0
+        nb_hits.append("🐎 ダートで食う(S1位・大型)")
     is_a3_lap = False
     try:
         l1 = float(s_row_laps.get('Lap1', 99) or 99)
         l2 = float(s_row_laps.get('Lap2', 99) or 99)
-        if l1 <= 11.9 and l1 < l2: is_a3_lap = True
-    except: pass
-    if interval.isdigit() and int(interval) >= 12 and is_a3_lap: score += 60.0; nb_hits.append("🔥 Z11/Nなごり(休み明け12週+A3)")
+        if l1 <= 11.9 and l1 < l2:
+            is_a3_lap = True
+    except Exception:
+        pass
+    if interval.isdigit() and int(interval) >= 12 and is_a3_lap:
+        score += 60.0
+        nb_hits.append("🔥 Z11/Nなごり(休み明け12週+A3)")
 
     try:
         w_5f_val = float(w_row_data.get('5F', 99) or 99)
         s_time1 = float(s_row_laps.get('Time1', 99) or 99)
-        if arm_rk <= 3 and w_5f_val <= 69.0 and s_time1 <= 59.9: score += 55.0; nb_hits.append("🌲 Ｃ馬特注(ウッド鉄則)")
-    except: pass
+        if arm_rk <= 3 and w_5f_val <= 69.0 and s_time1 <= 59.9:
+            score += 55.0
+            nb_hits.append("🌲 Ｃ馬特注(ウッド鉄則)")
+    except Exception:
+        pass
 
-    if arm_rk == 1 and fup >= 6: score += 50.0; nb_hits.append("✨ ARMS×FUP(黄金クロス:単勝特化)")
-    if track_type == 'ダ' and tua_val >= 190.0 and tua_rk <= 3 and s_rk <= 8: score += 40.0; nb_hits.append("💎 TUAダート特注")
-    if ('芝→ダ' in track_change or 'ダ→芝' in track_change) and tua_rk <= 3: score += 30.0; nb_hits.append("🔄 トラック変わり激走特注")
+    if arm_rk == 1 and fup >= 6:
+        score += 50.0
+        nb_hits.append("✨ ARMS×FUP(黄金クロス:単勝特化)")
+    if track_type == 'ダ' and tua_val >= 190.0 and tua_rk <= 3 and s_rk <= 8:
+        score += 40.0
+        nb_hits.append("💎 TUAダート特注")
+    if ('芝→ダ' in track_change or 'ダ→芝' in track_change) and tua_rk <= 3:
+        score += 30.0
+        nb_hits.append("🔄 トラック変わり激走特注")
 
     if '藤原' in trainer: score += 30.0; stable_hits.append("厩舎: 藤原英昭(A3/B3特注)")
     if '杉山' in trainer: score += 30.0; stable_hits.append("厩舎: 杉山晴紀(A3黄金)")
@@ -1479,7 +1650,7 @@ def calc_upgraded_dynamic_score(r, race_subset, venue_name, track_type, dist_val
             is_sss or is_quad_crown or is_solid_axis or is_kakugen or is_f65_top
             or len(nb_hits) > 0 or len(stable_hits) > 0 or len(combo_hits) > 0
             or (fup >= 6) or (arm_rk <= 2) or is_same_strike or is_same_axis
-            or is_zero5_n_keep or is_zero5_pop_keep
+            or is_zero5_n_keep or is_zero5_pop_keep or is_fup2_target
         )
         is_rescued = has_strong_bonus
         if not is_rescued:
@@ -1498,7 +1669,7 @@ def calc_upgraded_dynamic_score(r, race_subset, venue_name, track_type, dist_val
         combo_hits, top3_win_rk, emp_place_rate, emp_win_rate, b_win_100, b_win_110, b_place_100,
         annual_top_lbl, cell_desc, cnt5_val,
         is_c_win, is_c_place, is_c_ana, is_same_strike, is_same_axis, same_short_tags,
-        is_complete_cut, is_zero5_fade, is_zero5_n_keep, is_zero5_pop_keep
+        is_complete_cut, is_zero5_fade, is_zero5_n_keep, is_zero5_pop_keep, is_fup2_target
     )
 
 def evaluate_race_rating(r_subset):
@@ -1528,11 +1699,12 @@ def get_rank_class(rank_val):
         if r == 1: return "val-rank-1"
         elif r == 2: return "val-rank-2"
         elif r == 3: return "val-rank-3"
-    except: pass
+    except Exception:
+        pass
     return ""
 
 def main():
-    st.sidebar.markdown("## 📂 蓄積CSV＆開催日管理")
+    st.sidebar.markdown("## 📂 蓄積CSV＆開催日管理（スキル12.4）")
 
     master_patterns = ["*全指数統合*.csv", "当日全指数統合.csv", "データ統合.csv", "data/*全指数統合*.csv", "data/*.csv"]
     sakaro_patterns = ["*坂路*.csv", "data/*坂路*.csv"]
@@ -1553,6 +1725,7 @@ def main():
                 df_up = pd.read_csv(uploaded_file, encoding=enc, low_memory=False)
                 if not df_up.empty and df_up.shape[1] >= 38:
                     df_up = df_up.copy()
+                    df_up.columns = [unicodedata.normalize('NFKC', str(c)).strip() for c in df_up.columns]
                     ym_m = re.search(r'(20\d{2})', uploaded_file.name)
                     def_y = int(ym_m.group(1)) if ym_m else 2026
                     if '日付' not in df_up.columns:
@@ -1613,55 +1786,62 @@ def main():
 
     records = []
     for _, row in df_raw.iterrows():
-        race_id = clean_str(row.get('場所R', ''))
-        dist_raw = row.get('距離', 1600)
-        umaban = row.get('馬番', 99)
-        horse = clean_str(row.get('馬名', ''))
-        trainer = clean_str(row.get('調教師', ''))
-        jockey = clean_str(row.get('騎手', ''))
-        pop = row.get('人気順位', 99)
-        raw_c = clean_str(row.get('C', row.get('C(馬)', '')))
-        mark = row.get('印', 2)
-        m2_raw = row.get('M2', 0)
-        c_mark = norm_mark(row.get('C(マーク)', ''))
-        c_horse = norm_mark(row.get('C(馬)', ''))
-        track_change = clean_str(row.get('芝ダート変わり', ''))
+        race_id = clean_str(pick_col(row, ['場所R'], ''))
+        dist_raw = pick_col(row, ['距離'], 1600)
+        umaban = pick_col(row, ['馬番'], 99)
+        horse = clean_str(pick_col(row, ['馬名'], ''))
+        trainer = clean_str(pick_col(row, ['調教師'], ''))
+        jockey = clean_str(pick_col(row, ['騎手', '今走騎手'], ''))
+        pop = pick_col(row, ['単勝人気順位', '人気順位'], 99)
+        raw_c = clean_str(pick_col(row, ['C', 'C(馬)', 'ブリンカー(B)', 'ブリンカー（B）'], ''))
+        mark = pick_col(row, ['印', '前走相手次走馬券内'], 2)
+        m2_raw = pick_col(row, ['M2', '前走相手次走掲示板'], 0)
+        c_mark = norm_mark(pick_col(row, ['C(マーク)', '印(C,N,Z,M)', '印（C,N,Z,M）'], ''))
+        c_horse = norm_mark(pick_col(row, ['C(馬)', 'ブリンカー(B)', 'ブリンカー（B）'], ''))
+        track_change = clean_str(pick_col(row, ['芝ダート変わり'], ''))
 
         dist_str = clean_str(dist_raw)
-        if "ダ" in dist_str or "ダ" in raw_c or track_change.endswith("ダ"): track = "ダ"
-        elif "芝" in dist_str or "芝" in raw_c or track_change.endswith("芝"): track = "芝"
-        else: track = "芝"
+        if "ダ" in dist_str or "ダ" in raw_c or track_change.endswith("ダ"):
+            track = "ダ"
+        elif "芝" in dist_str or "芝" in raw_c or track_change.endswith("芝"):
+            track = "芝"
+        else:
+            track = "芝"
         dist_int = int(re.sub(r'\D', '', str(dist_raw))) if re.sub(r'\D', '', str(dist_raw)).isdigit() else 1600
 
-        fup = int(pd.to_numeric(row.get('Fup2', 0), errors='coerce') or 0)
-        fup_rk = int(pd.to_numeric(row.get('Fup2順位', 99), errors='coerce') or 99)
-        f_val = float(pd.to_numeric(row.get('F', 0.0), errors='coerce') or 0.0)
-        f_rk = int(pd.to_numeric(row.get('F順位', 99), errors='coerce') or 99)
-        arm_val = float(pd.to_numeric(row.get('ARM', 0.0), errors='coerce') or 0.0)
-        arm_rk = int(pd.to_numeric(row.get('ARM順位', 99), errors='coerce') or 99)
-        tua_val = float(pd.to_numeric(row.get('TUA', 0.0), errors='coerce') or 0.0)
-        tua_rk = int(pd.to_numeric(row.get('TUA順位', 99), errors='coerce') or 99)
-        s_val = float(pd.to_numeric(row.get('S', 0.0), errors='coerce') or 0.0)
-        s_rk = int(pd.to_numeric(row.get('S順位', 99), errors='coerce') or 99)
+        f_val = float(pd.to_numeric(pick_col(row, ['F', 'F指数'], 0.0), errors='coerce') or 0.0)
+        f_rk = int(pd.to_numeric(pick_col(row, ['F順位', 'F指数順位'], 99), errors='coerce') or 99)
+        s_val = float(pd.to_numeric(pick_col(row, ['S', 'S指数'], 0.0), errors='coerce') or 0.0)
+        s_rk = int(pd.to_numeric(pick_col(row, ['S順位', 'S指数順位'], 99), errors='coerce') or 99)
+        arm_val = float(pd.to_numeric(pick_col(row, ['ARM', 'ARMS指数', 'ARMS'], 0.0), errors='coerce') or 0.0)
+        arm_rk = int(pd.to_numeric(pick_col(row, ['ARM順位', 'ARMS指数順位', 'ARMS順位'], 99), errors='coerce') or 99)
+        tua_val = float(pd.to_numeric(pick_col(row, ['TUA', 'TUA指数'], 0.0), errors='coerce') or 0.0)
+        tua_rk = int(pd.to_numeric(pick_col(row, ['TUA順位', 'TUA指数順位'], 99), errors='coerce') or 99)
+        fup = int(pd.to_numeric(pick_col(row, ['Fup2', 'Fup2指数', 'Fup指数'], 0), errors='coerce') or 0)
+        fup_rk = int(pd.to_numeric(pick_col(row, ['Fup2順位', 'Fup2指数順位', 'Fup指数順位'], 99), errors='coerce') or 99)
 
-        hc_rk = int(pd.to_numeric(row.get('坂路調順位', 99), errors='coerce') or 99)
-        hk_rk = int(pd.to_numeric(row.get('坂路血順位', 99), errors='coerce') or 99)
-        tk_rk = int(pd.to_numeric(row.get('時計血順位', 99), errors='coerce') or 99)
-        c_rk = int(pd.to_numeric(row.get('コース連順位', 99), errors='coerce') or 99)
-        k_rk = int(pd.to_numeric(row.get('血統連順位', 99), errors='coerce') or 99)
-        b_rk = int(pd.to_numeric(row.get('バランス順位', 99), errors='coerce') or 99)
+        hc_rk = int(pd.to_numeric(pick_col(row, ['坂路調順位'], 99), errors='coerce') or 99)
+        hk_rk = int(pd.to_numeric(pick_col(row, ['坂路血順位'], 99), errors='coerce') or 99)
+        tk_rk = int(pd.to_numeric(pick_col(row, ['時計血順位'], 99), errors='coerce') or 99)
+        c_rk = int(pd.to_numeric(pick_col(row, ['コース連順位'], 99), errors='coerce') or 99)
+        k_rk = int(pd.to_numeric(pick_col(row, ['血統連順位'], 99), errors='coerce') or 99)
+        b_rk = int(pd.to_numeric(pick_col(row, ['バランス順位'], 99), errors='coerce') or 99)
 
-        sire = clean_str(row.get('種牡馬', ''))
-        run_style = clean_str(row.get('前走脚質', ''))
-        pass_style = clean_str(row.get('前走決手', ''))
-        interval = clean_str(row.get('間隔', ''))
-        weight_val = clean_str(row.get('前場体重', '480'))
-        class_str = clean_str(str(row.iloc[3]) if row.shape[0] > 3 else "1勝クラス")
+        sire = clean_str(pick_col(row, ['種牡馬'], ''))
+        run_style = clean_str(pick_col(row, ['前走脚質'], ''))
+        pass_style = clean_str(pick_col(row, ['前走決手'], ''))
+        interval = clean_str(pick_col(row, ['間隔'], ''))
+        weight_val = clean_str(pick_col(row, ['前馬体重', '前場体重'], '480'))
+        prev_rank_val = clean_str(pick_col(row, ['前走着順'], ''))
+        jockey_pair_val = clean_str(pick_col(row, ['前走騎手・今走騎手', '前走騎手今走騎手'], ''))
+        class_str = clean_str(pick_col(row, ['レースクラス'], str(row.iloc[3]) if row.shape[0] > 3 else "1勝クラス"))
 
         in_num = pd.to_numeric(mark, errors='coerce')
-        if pd.isna(in_num): in_num = 2
+        if pd.isna(in_num):
+            in_num = 2
         m2_num = pd.to_numeric(m2_raw, errors='coerce')
-        if pd.isna(m2_num): m2_num = 0
+        if pd.isna(m2_num):
+            m2_num = 0
 
         match_v = re.match(r'([^\d]+)(\d+)', race_id)
         v_name = venue_dict.get(match_v.group(1), match_v.group(1)) if match_v else "新"
@@ -1683,16 +1863,17 @@ def main():
                 'race_id': race_id, 'race_uid': race_id, '競馬場名': v_name, 'track': track, 'dist': dist_int, 'class_name': class_str,
                 '馬番': int(float(umaban)), '馬名': horse, '印': in_num, 'M2': m2_num,
                 'C(マーク)': c_mark, 'C(馬)': c_horse,
-                '調教師': trainer, '騎手': jockey, '種牡馬': sire, '人気順位': int(float(pop)) if pd.notnull(pd.to_numeric(pop, errors='coerce')) else 99,
-                'Fup2': fup, 'Fup2順位': fup_rk, 'F': f_val, 'F順位': f_rk, 'ARM': arm_val, 'ARM順位': arm_rk,
-                'TUA': tua_val, 'TUA順位': tua_rk, 'S': s_val, 'S順位': s_rk,
+                '調教師': trainer, '騎手': jockey, '種牡馬': sire,
+                '人気順位': int(float(pop)) if pd.notnull(pd.to_numeric(pop, errors='coerce')) else 99,
+                'F': f_val, 'F順位': f_rk,
+                'S': s_val, 'S順位': s_rk,
+                'ARM': arm_val, 'ARM順位': arm_rk,
+                'TUA': tua_val, 'TUA順位': tua_rk,
+                'Fup2': fup, 'Fup2順位': fup_rk,
                 's_row': s_row, 'w_row': w_row,
-                '坂路T4': s_4f_val,
-                '坂路L2': s_l2_val,
-                '坂路L1': s_l1_val,
+                '坂路T4': s_4f_val, '坂路L2': s_l2_val, '坂路L1': s_l1_val,
                 '坂路加速': (s_l2_val - s_l1_val) if (pd.notnull(s_l2_val) and pd.notnull(s_l1_val)) else np.nan,
-                'ウッド5F': w_5f_val,
-                'ウッドL1': w_l1_val,
+                'ウッド5F': w_5f_val, 'ウッドL1': w_l1_val,
                 'has_wood': h_clean in wood_has,
                 'ウッド最速L1': wood_best_l1.get(h_clean, np.nan),
                 'wood_main_accel_11': wood_main_accel_11.get(h_clean, False),
@@ -1700,7 +1881,8 @@ def main():
                 '坂路調順位': hc_rk, '坂路血順位': hk_rk, '時計血順位': tk_rk,
                 'コース連順位': c_rk, '血統連順位': k_rk, 'バランス順位': b_rk,
                 '芝ダート変わり': track_change, '前走脚質': run_style, '前走決手': pass_style,
-                '間隔': interval, '前場体重': weight_val, '日付': selected_date_disp
+                '間隔': interval, '前場体重': weight_val, '前走着順': prev_rank_val,
+                '前走騎手・今走騎手': jockey_pair_val, '日付': selected_date_disp
             })
 
     df = pd.DataFrame(records)
@@ -1712,9 +1894,9 @@ def main():
     df['cnt5_all'] = (
         (df['F順位'] <= 3).astype(int) +
         (df['S順位'] <= 3).astype(int) +
-        (df['Fup2順位'] <= 3).astype(int) +
         (df['ARM順位'] <= 3).astype(int) +
-        (df['TUA順位'] <= 3).astype(int)
+        (df['TUA順位'] <= 3).astype(int) +
+        (df['Fup2順位'] <= 3).astype(int)
     )
 
     jockey_umaban_counts = df.groupby(['騎手', '馬番']).size().to_dict() if {'騎手', '馬番'}.issubset(df.columns) else {}
@@ -1725,8 +1907,11 @@ def main():
         pr_v, wr_v, b100_v, b110_v, bp100_v, _, _, _ = evaluate_annual_2026_12cell_ev(
             r, r['競馬場名'], r['track'], r['dist'], same_umaban_cnt=u_cnt
         )
-        all_wr.append(wr_v); all_pr.append(pr_v)
-        all_b100.append(b100_v); all_b110.append(b110_v); all_bp100.append(bp100_v)
+        all_wr.append(wr_v)
+        all_pr.append(pr_v)
+        all_b100.append(b100_v)
+        all_b110.append(b110_v)
+        all_bp100.append(bp100_v)
     df['ev_win_rate'] = all_wr
     df['ev_place_rate'] = all_pr
     df['ev_border_100'] = all_b100
@@ -1738,7 +1923,7 @@ def main():
     track_cond = st.sidebar.selectbox("芝馬場状態", ["良", "稍重", "重", "不良"], index=0)
     cushion_val = st.sidebar.slider("当日クッション値", min_value=6.0, max_value=12.5, value=9.5, step=0.1, format="%.1f")
 
-    render_html(f"<div class='date-header-badge'>📅 開催日: {selected_date_disp} | JRAデータ解析エンジン「競馬予想10 完全版・12区分補正期待値Vr」</div>")
+    render_html(f"<div class='date-header-badge'>📅 開催日: {selected_date_disp}（{track_cond}） | 指数順: {' → '.join(INDEX_ORDER_11)}</div>")
 
     race_vol_map = {}
     solid_race_summary, chaos_race_summary = [], []
@@ -1761,9 +1946,6 @@ def main():
             lbl = f"【{v_k}{r_no_txt}R】 穴:{int(c1_row['馬番'])}番 {c1_row['馬名']} (C連1位)"
             chaos_race_summary.append((lbl, v_k, r_uid_k, int(c1_row['馬番'])))
 
-    # -------------------------------------------------------------
-    # サイドバー：的中重視＆期待値ボーダー厳選フィルタ
-    # -------------------------------------------------------------
     st.sidebar.markdown("---")
     st.sidebar.markdown("### 🎯 的中重視・期待値フィルタ")
 
@@ -1787,7 +1969,12 @@ def main():
             b100 = r['ev_border_100']
             extra_tag = ""
 
-            if filter_type == "low_ev_border":
+            if filter_type == "fup2_jockey":
+                _, is_f2_t, f2_l = evaluate_fup2_jockey_pattern(r, r['競馬場名'], r['class_name'])
+                if is_f2_t:
+                    is_match = True
+                    extra_tag = f" [Fup2:{int(r['Fup2'])} / 買:{b100:.1f}倍〜]"
+            elif filter_type == "low_ev_border":
                 if r['ev_border_100'] <= 3.5:
                     is_match = True
                     extra_tag = f" [買:{b100:.1f}倍〜]"
@@ -1842,7 +2029,8 @@ def main():
                     is_match = True
                     extra_tag = f" [買:{b100:.1f}倍〜]"
             elif filter_type == "danger_in0":
-                if pd.notnull(r['印']) and float(r['印']) == 0: is_match = True
+                if pd.notnull(r['印']) and float(r['印']) == 0:
+                    is_match = True
 
             if is_match:
                 m_rnum = re.search(r'\d+', str(r['race_id']))
@@ -1850,6 +2038,10 @@ def main():
                 lbl = f"【{r['競馬場名']}{r_num_txt}R】 {u_no}番 {r['馬名']} ({r['騎手']}){extra_tag}"
                 matched_records.append((lbl, r['競馬場名'], r['race_uid'], u_no))
         return matched_records
+
+    st.sidebar.markdown("##### 🎯 FINISH-UP2 騎手狙い目")
+    c_fup2_j_matches = get_filter_matches("fup2_jockey")
+    filter_fup2_jockey = st.sidebar.checkbox(f"🎯 FUP2継続/テン乗り狙い目 ({len(c_fup2_j_matches)}頭)")
 
     st.sidebar.markdown("##### 💰 期待値ボーダー厳選")
     c_low_ev_matches = get_filter_matches("low_ev_border")
@@ -1892,7 +2084,7 @@ def main():
     filter_new_same_umaban = st.sidebar.checkbox(f"🔥 新・同馬番狙い目 [W最速/3回+/加速] ({len(c_new_same_matches)}頭)")
 
     c_top3_win_matches = get_filter_matches("top3_win_pattern")
-    filter_top3_win = st.sidebar.checkbox(f"👑 驚異の高勝率TOP3+α [1着固定] ({len(c_top3_win_matches)}頭)")
+    filter_top3_win = st.sidebar.checkbox(f"👑 驚異の高勝率パターンTOP3+α [1着固定] ({len(c_top3_win_matches)}頭)")
 
     c_danger_matches = get_filter_matches("danger_in0")
     filter_danger_in0 = st.sidebar.checkbox(f"🚨 前走馬券内0頭（買い目除外連動） ({len(c_danger_matches)}頭)")
@@ -1900,6 +2092,7 @@ def main():
     active_filters = []
     if filter_vol_solid: active_filters.append(("🔒 ノートブック判定：堅いレース一覧", solid_race_summary))
     if filter_vol_chaos: active_filters.append(("🌪️ ノートブック判定：荒れるレース一覧", chaos_race_summary))
+    if filter_fup2_jockey: active_filters.append(("🎯 FINISH-UP2 継続騎乗／テン乗り狙い目", c_fup2_j_matches))
     if filter_low_ev: active_filters.append(("💎 低ボーダー妙味馬（単勝3.5倍以下で期待値100%超）", c_low_ev_matches))
     if filter_f72_plus: active_filters.append(("👑 F指数 72以上 [鉄板級]", c_f72_matches))
     if filter_f1_s1: active_filters.append(("👑 F1位 × S1位（ダブル1位）", c_f1_s1_matches))
@@ -2017,26 +2210,43 @@ def main():
     annual_top_lbls, cell_descs, cnt5_list = [], [], []
     c_wins, c_places, c_anas = [], [], []
     same_strikes, same_axes, same_tags_list = [], [], []
-    complete_cuts, zero5_fades, zero5_n_keeps, zero5_pop_keeps = [], [], [], []
+    complete_cuts, zero5_fades, zero5_n_keeps, zero5_pop_keeps, fup2_targets = [], [], [], [], []
 
     for _, r in race_df.iterrows():
         u_cnt = jockey_umaban_counts.get((r['騎手'], int(r['馬番'])), 1)
         (sc, res, sss, nb, stbl, f_lbl, cmb, t3_rk, emp_pr, emp_wr, b100, b110, bp100,
          ann_lbl, c_desc, c5_v, c_win, c_place, c_ana, s_st, s_ax, s_tags,
-         is_cut, is_fade, is_n_keep, is_p_keep) = calc_upgraded_dynamic_score(
+         is_cut, is_fade, is_n_keep, is_p_keep, is_f2_t) = calc_upgraded_dynamic_score(
             r, race_df, chosen_venue, r['track'], r['dist'], c_cat, r['class_name'],
             r['s_row'], r['w_row'], same_umaban_cnt=u_cnt
         )
-        scores.append(sc); rescued_flags.append(res); sss_flags.append(sss)
-        nb_hits_list.append(nb); stable_hits_list.append(stbl); f_eval_labels.append(f_lbl)
-        combo_hits_list.append(cmb); top3_win_rks.append(t3_rk)
-        emp_place_rates.append(emp_pr); emp_win_rates.append(emp_wr)
-        b100_list.append(b100); b110_list.append(b110); bp100_list.append(bp100)
-        annual_top_lbls.append(ann_lbl); cell_descs.append(c_desc); cnt5_list.append(c5_v)
-        c_wins.append(c_win); c_places.append(c_place); c_anas.append(c_ana)
-        same_strikes.append(s_st); same_axes.append(s_ax); same_tags_list.append(s_tags)
-        complete_cuts.append(is_cut); zero5_fades.append(is_fade)
-        zero5_n_keeps.append(is_n_keep); zero5_pop_keeps.append(is_p_keep)
+        scores.append(sc)
+        rescued_flags.append(res)
+        sss_flags.append(sss)
+        nb_hits_list.append(nb)
+        stable_hits_list.append(stbl)
+        f_eval_labels.append(f_lbl)
+        combo_hits_list.append(cmb)
+        top3_win_rks.append(t3_rk)
+        emp_place_rates.append(emp_pr)
+        emp_win_rates.append(emp_wr)
+        b100_list.append(b100)
+        b110_list.append(b110)
+        bp100_list.append(bp100)
+        annual_top_lbls.append(ann_lbl)
+        cell_descs.append(c_desc)
+        cnt5_list.append(c5_v)
+        c_wins.append(c_win)
+        c_places.append(c_place)
+        c_anas.append(c_ana)
+        same_strikes.append(s_st)
+        same_axes.append(s_ax)
+        same_tags_list.append(s_tags)
+        complete_cuts.append(is_cut)
+        zero5_fades.append(is_fade)
+        zero5_n_keeps.append(is_n_keep)
+        zero5_pop_keeps.append(is_p_keep)
+        fup2_targets.append(is_f2_t)
 
     race_df['dynamic_score'] = scores
     race_df['is_rescued'] = rescued_flags
@@ -2064,6 +2274,7 @@ def main():
     race_df['is_zero5_fade'] = zero5_fades
     race_df['is_zero5_n_keep'] = zero5_n_keeps
     race_df['is_zero5_pop_keep'] = zero5_pop_keeps
+    race_df['is_fup2_target'] = fup2_targets
 
     sel_rating = evaluate_race_rating(race_df)
     s_lvl_sel, f_lvl_sel, vol_title, vol_short, vol_reason, vol_banner_cls = race_vol_map.get(
@@ -2103,6 +2314,7 @@ def main():
     course_win_nums = safe_race_df[safe_race_df['course_win']]['馬番'].tolist()
     course_place_nums = safe_race_df[safe_race_df['course_place']]['馬番'].tolist()
     course_ana_nums = safe_race_df[safe_race_df['course_ana']]['馬番'].tolist()
+    fup2_target_nums = safe_race_df[safe_race_df['is_fup2_target']]['馬番'].tolist()
 
     new_same_strike_df = safe_race_df[safe_race_df['same_strike']].sort_values(['dynamic_score', 'emp_place_rate'], ascending=[False, False])
     new_same_all_df = safe_race_df[safe_race_df['same_strike'] | safe_race_df['same_axis']].sort_values(['dynamic_score', 'emp_place_rate'], ascending=[False, False])
@@ -2137,11 +2349,12 @@ def main():
         (safe_race_df['馬番'] != axis_num) & (
             (safe_race_df['F順位'] == 1) |
             (safe_race_df['S順位'] == 1) |
-            (safe_race_df['Fup2順位'] == 1) |
             (safe_race_df['ARM順位'] == 1) |
             (safe_race_df['TUA順位'] == 1) |
+            (safe_race_df['Fup2順位'] == 1) |
             (safe_race_df['emp_place_rate'] >= 55.0) |
-            (safe_race_df['is_zero5_n_keep'])
+            (safe_race_df['is_zero5_n_keep']) |
+            (safe_race_df['is_fup2_target'])
         )
     ].sort_values(['emp_place_rate', 'dynamic_score'], ascending=[False, False])
     opp_top1_nums = opp_top1_df['馬番'].tolist()[:4]
@@ -2152,7 +2365,7 @@ def main():
         (safe_race_df['馬番'] != axis_num) & (safe_race_df['cnt5'] >= 2)
     ].sort_values(['emp_place_rate', 'dynamic_score'], ascending=[False, False])['馬番'].tolist()
     opp_wide_pool = list(dict.fromkeys(
-        opp_top1_nums + opp_2plus_nums + [n for n in (zero5_keep_nums + cnzm_all_nums + new_same_all_nums + z_nums) if n != axis_num]
+        opp_top1_nums + opp_2plus_nums + [n for n in (zero5_keep_nums + fup2_target_nums + cnzm_all_nums + new_same_all_nums + z_nums) if n != axis_num]
     ))[:7]
 
     rank_order_str = " ➔ ".join([
@@ -2179,7 +2392,7 @@ def main():
         <div style='font-size: 13.5px; color: #cbd5e1; margin-bottom: 8px;'>
             📊 <strong>【12区分補正 複勝率＆単勝買いボーダー上位】</strong>: <span style='color: #93c5fd;'>{rank_order_str}</span><br>
             <strong>A群（F上位1〜3位 ＋ S上位1〜3位）</strong>: {', '.join([f"<strong>{n}番</strong>" for n in a_group_nums])} ｜ 🌟 <strong>【F1×AS交差馬】</strong>: <span style='color: #fde047; font-weight: bold;'>{", ".join(map(str, f1_as_nums)) if f1_as_nums else "なし"}</span> ｜ 👑 <strong>【AS交差馬全体】</strong>: {", ".join(map(str, as_intersect_nums)) if as_intersect_nums else "なし"}<br>
-            🔥 <strong>【驚異の高勝率パターン】</strong>: <span style='color: #fef08a;'>{", ".join(map(str, top3_win_nums)) if top3_win_nums else "なし"}</span> ｜ 👑 <strong>【コース1着特注】</strong>: <span style='color: #fca5a5;'>{", ".join(map(str, course_win_nums)) if course_win_nums else "なし"}</span> ｜ 🎯 <strong>【コース連軸】</strong>: <span style='color: #6ee7b7;'>{", ".join(map(str, course_place_nums)) if course_place_nums else "なし"}</span> ｜ 💣 <strong>【コース穴覚醒】</strong>: <span style='color: #c4b5fd;'>{", ".join(map(str, course_ana_nums)) if course_ana_nums else "なし"}</span><br>
+            🎯 <strong>【FUP2継続/テン乗り狙い目】</strong>: <span style='color: #f472b6; font-weight: bold;'>{", ".join(map(str, fup2_target_nums)) if fup2_target_nums else "なし"}</span> ｜ 🔥 <strong>【驚異の高勝率パターン】</strong>: <span style='color: #fef08a;'>{", ".join(map(str, top3_win_nums)) if top3_win_nums else "なし"}</span> ｜ 👑 <strong>【コース1着特注】</strong>: <span style='color: #fca5a5;'>{", ".join(map(str, course_win_nums)) if course_win_nums else "なし"}</span> ｜ 🎯 <strong>【コース連軸】</strong>: <span style='color: #6ee7b7;'>{", ".join(map(str, course_place_nums)) if course_place_nums else "なし"}</span> ｜ 💣 <strong>【コース穴覚醒】</strong>: <span style='color: #c4b5fd;'>{", ".join(map(str, course_ana_nums)) if course_ana_nums else "なし"}</span><br>
             🎯 <strong>【F1位×コース/血統連】</strong>: <span style='color: #fde047;'>{", ".join(map(str, f1_cb_nums)) if f1_cb_nums else "なし"}</span> ｜ 🏷️ <strong>【C/N/Z/M印】</strong>: <span style='color: #fde047;'>{", ".join(map(str, cnzm_all_nums)) if cnzm_all_nums else "なし"}</span> ｜ 🎯 <strong>【厳選Z馬（3列目特化）】</strong>: <span style='color: #38bdf8; font-weight: bold;'>{", ".join(map(str, z_nums)) if z_nums else "なし"}</span><br>
             ⚡ <strong>【主5指数0個・例外残し（N印 / 1〜3人気）】</strong>: <span style='color: #6ee7b7; font-weight: bold;'>{", ".join(map(str, zero5_keep_nums)) if zero5_keep_nums else "なし"}</span> ｜ 👻 <strong>【自動除外（完全消し：10人気以下×主5指数0個）】</strong>: <span style='color: #9ca3af;'>{", ".join(map(str, complete_cut_nums)) if complete_cut_nums else "なし"}</span>
         </div>
@@ -2196,9 +2409,6 @@ def main():
     </div>
     """)
 
-    # ==============================================================
-    # ⚡ 発走直前オッズ リアルタイム期待値チェッカー
-    # ==============================================================
     with st.container(border=True):
         st.markdown("#### ⚡ 発走直前オッズ 期待値判定ツール（確定前のオッズを入力して買い／見送りを即決）")
         ev_c1, ev_c2, ev_c3 = st.columns([2, 1, 2])
@@ -2225,267 +2435,4 @@ def main():
                 key=f"ev_odds_{selected_ymd}_{selected_race_uid}_{ev_target_u}"
             )
         with ev_c3:
-            ev_pct = round(t_horse['emp_win_rate'] * live_odds, 1)
-            st.markdown("<div style='height: 6px;'></div>", unsafe_allow_html=True)
-            if ev_pct >= 110.0:
-                st.success(f"🔥 **期待値 {ev_pct:.1f}%（勝負買いOK！）** ｜ 買ボーダー {t_horse['border_win_100']:.1f}倍 / 勝負 {t_horse['border_win_110']:.1f}倍〜")
-            elif ev_pct >= 100.0:
-                st.info(f"✅ **期待値 {ev_pct:.1f}%（買いライン達成）** ｜ 買ボーダー {t_horse['border_win_100']:.1f}倍クリア（勝負は {t_horse['border_win_110']:.1f}倍〜）")
-            else:
-                st.warning(f"⛔ **期待値 {ev_pct:.1f}%（見送り推奨）** ｜ 必要オッズ {t_horse['border_win_100']:.1f}倍未満（過剰人気）")
-
-    honmei = safe_race_df.sort_values(['dynamic_score', 'emp_place_rate', 'F順位'], ascending=[False, False, True]).iloc[0]
-    honmei_num = int(honmei['馬番'])
-    opponents = safe_race_df[safe_race_df['馬番'] != honmei_num].copy()
-
-    taikou_df = opponents.sort_values(['emp_place_rate', 'dynamic_score'], ascending=[False, False])
-    taikou = taikou_df.iloc[0] if not taikou_df.empty else honmei
-    taikou_num = int(taikou['馬番'])
-
-    ana_pool = opponents[~opponents['is_zero5_fade']].copy()
-    if ana_pool.empty:
-        ana_pool = opponents.copy()
-
-    ana_cands = ana_pool[ana_pool['馬番'].isin(course_ana_nums)].sort_values('dynamic_score', ascending=False)
-    if not ana_cands.empty:
-        ana = ana_cands.iloc[0]
-    else:
-        ana_cands_same = ana_pool[ana_pool['馬番'].isin(new_same_strike_nums)].sort_values('dynamic_score', ascending=False)
-        if not ana_cands_same.empty:
-            ana = ana_cands_same.iloc[0]
-        else:
-            ana_cands2 = ana_pool[ana_pool['人気順位'] >= 4].sort_values(['dynamic_score', 'コース連順位', 'TUA順位'], ascending=[False, True, True]) if not ana_pool.empty else pd.DataFrame()
-            if not ana_cands2.empty:
-                ana = ana_cands2.iloc[0]
-            elif not opponents.empty:
-                ana = opponents.iloc[-1]
-            else:
-                ana = honmei
-    ana_num = int(ana['馬番'])
-
-    render_html(f"""
-    <div class='recom-panel-go'>
-        <div class='recom-title-go'>🔥 ハイブリッド注目馬ピックアップ（本命・対抗・穴特注 ＆ 買いボーダー）</div>
-        <div class='recom-row'>🥇 <strong>本命・連軸</strong>: <span class='recom-val-num'>{honmei_num}番 {honmei['馬名']}</span>（F: {honmei['F']} / 補正勝率: {honmei['emp_win_rate']:.1f}%・複勝率: {honmei['emp_place_rate']:.1f}%）<span class='ev-pill'>🎯 単勝買: {honmei['border_win_100']:.1f}倍〜（勝負 {honmei['border_win_110']:.1f}倍〜）</span></div>
-        <div class='recom-row'>🛡️ <strong>対抗・相手筆頭</strong>: <span class='recom-val-num'>{taikou_num}番 {taikou['馬名']}</span>（F: {taikou['F']} / S順位: {taikou['S順位']}位 / 補正勝率: {taikou['emp_win_rate']:.1f}%・複勝率: {taikou['emp_place_rate']:.1f}%）<span class='ev-pill'>🎯 単勝買: {taikou['border_win_100']:.1f}倍〜</span></div>
-        <div class='recom-row'>💣 <strong>激走穴特注（保険）</strong>: <span class='recom-val-num'>{ana_num}番 {ana['馬名']}</span>（{ana['人気順位']}番人気 / 補正複勝率: {ana['emp_place_rate']:.1f}%）<span class='ev-pill'>🎯 複勝買: {ana['border_place_100']:.1f}倍〜</span></div>
-    </div>
-    """)
-
-    st.markdown("### 🏇 出走馬詳細カルテ ＆ 12区分補正・買いボーダー比較")
-    sort_col1, sort_col2 = st.columns([2, 1])
-    with sort_col1:
-        sort_criterion = st.selectbox('📊 並び替え基準（指数・調教・期待値比較）', [
-            '総合動的評価スコア順', '2026年間実証複勝率順', '単勝買いボーダー低い順（期待値出やすい順）',
-            '坂路全体タイム順（速い順）', '坂路ラスト1F順（速い順）', '坂路加速量順（切れ味順）', 'ウッド全体タイム(5F)順', 'ウッドラスト1F順',
-            'F指数 降順', 'ARM指数 降順', 'TUA指数 降順', 'S指数 降順', 'Fup2点数 降順', '馬番順'
-        ], index=0)
-    with sort_col2:
-        st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-        only_filter_cards = st.checkbox("🔍 カルテもフィルター該当馬のみに絞る", value=False)
-
-    display_df = race_df.copy()
-    if hide_complete_cut:
-        display_df = display_df[~display_df['is_complete_cut']]
-    if only_filter_cards:
-        if filter_low_ev:
-            filtered = display_df[display_df['border_win_100'] <= 3.5]
-            if not filtered.empty: display_df = filtered
-        if filter_f72_plus:
-            filtered = display_df[display_df['F'] >= 72.0]
-            if not filtered.empty: display_df = filtered
-        if filter_f1_s1:
-            filtered = display_df[(display_df['F順位'] == 1) & (display_df['S順位'] == 1)]
-            if not filtered.empty: display_df = filtered
-        if filter_cnt5_4plus_f1:
-            filtered = display_df[(display_df['cnt5'] >= 4) & (display_df['F順位'] == 1)]
-            if not filtered.empty: display_df = filtered
-        if filter_n_mark:
-            filtered = display_df[display_df['C(マーク)'].apply(norm_mark) == 'N']
-            if not filtered.empty: display_df = filtered
-        if filter_f1_as_cross:
-            filtered = display_df[(display_df['F順位'] == 1) & (display_df['S順位'] <= 3)]
-            if not filtered.empty: display_df = filtered
-        if filter_as_cross:
-            filtered = display_df[(display_df['F順位'] <= 3) & (display_df['S順位'] <= 3)]
-            if not filtered.empty: display_df = filtered
-        if filter_f1_course_blood:
-            filtered = display_df[(display_df['F順位'] == 1) & ((display_df['コース連順位'] <= 3) | (display_df['血統連順位'] <= 3))]
-            if not filtered.empty: display_df = filtered
-        if filter_cmark_f_top3:
-            filtered = display_df[display_df['C(マーク)'].apply(norm_mark).isin(['C', 'N', 'Z', 'M']) & (display_df['F順位'] <= 3)]
-            if not filtered.empty: display_df = filtered
-        if filter_stable_as_cross:
-            filtered = display_df[display_df['調教師'].apply(lambda t: any(ac in str(t) for ac in ACE_TRAINERS)) & (display_df['F順位'] <= 3) & (display_df['S順位'] <= 3)]
-            if not filtered.empty: display_df = filtered
-        if filter_high_in_f_top3:
-            filtered = display_df[(display_df['印'] >= 3) & (display_df['F順位'] <= 3)]
-            if not filtered.empty: display_df = filtered
-        if filter_new_same_umaban:
-            filtered = display_df[display_df['same_strike'] | display_df['same_axis']]
-            if not filtered.empty: display_df = filtered
-        if filter_top3_win:
-            filtered = display_df[display_df['top3_win_rk'] > 0]
-            if not filtered.empty: display_df = filtered
-
-    if sort_criterion == '総合動的評価スコア順': sorted_df = display_df.sort_values('dynamic_score', ascending=False)
-    elif sort_criterion == '2026年間実証複勝率順': sorted_df = display_df.sort_values(['emp_place_rate', 'emp_win_rate', 'dynamic_score'], ascending=[False, False, False])
-    elif sort_criterion == '単勝買いボーダー低い順（期待値出やすい順）': sorted_df = display_df.sort_values(['border_win_100', 'emp_place_rate'], ascending=[True, False])
-    elif sort_criterion == '坂路全体タイム順（速い順）': sorted_df = display_df.sort_values('坂路T4', ascending=True, na_position='last')
-    elif sort_criterion == '坂路ラスト1F順（速い順）': sorted_df = display_df.sort_values('坂路L1', ascending=True, na_position='last')
-    elif sort_criterion == '坂路加速量順（切れ味順）': sorted_df = display_df.sort_values('坂路加速', ascending=False, na_position='last')
-    elif sort_criterion == 'ウッド全体タイム(5F)順': sorted_df = display_df.sort_values('ウッド5F', ascending=True, na_position='last')
-    elif sort_criterion == 'ウッドラスト1F順': sorted_df = display_df.sort_values('ウッドL1', ascending=True, na_position='last')
-    elif sort_criterion == 'F指数 降順': sorted_df = display_df.sort_values(['F', 'F順位'], ascending=[False, True])
-    elif sort_criterion == 'ARM指数 降順': sorted_df = display_df.sort_values(['ARM', 'ARM順位'], ascending=[False, True])
-    elif sort_criterion == 'TUA指数 降順': sorted_df = display_df.sort_values(['TUA', 'TUA順位'], ascending=[False, True])
-    elif sort_criterion == 'S指数 降順': sorted_df = display_df.sort_values(['S', 'S順位'], ascending=[False, True])
-    elif sort_criterion == 'Fup2点数 降順': sorted_df = display_df.sort_values(['Fup2', 'Fup2順位'], ascending=[False, True])
-    else: sorted_df = display_df.sort_values('馬番', ascending=True)
-
-    highlight_u = st.session_state.get("highlight_umaban", None)
-
-    for _, h in sorted_df.iterrows():
-        u_no = int(h['馬番'])
-        badges = []
-        is_picked = (highlight_u is not None and u_no == int(highlight_u))
-
-        if is_picked:
-            card_cls = "horse-card-picked"
-            badges.append("<span class='badge-picked'>✨ クリック選択馬</span>")
-        elif h['is_complete_cut']:
-            card_cls = "horse-card-cut"
-            badges.append("<span class='badge-complete-cut'>👻 完全消し（10人気以下×主5指数0個 / 複3.9%）</span>")
-        elif h['is_zero5_fade']:
-            card_cls = "horse-card-fade"
-            badges.append("<span class='badge-zero5-fade'>🌫️ 主5指数0個（N印なし・薄表示）</span>")
-        else:
-            card_cls = "horse-card"
-            if h['is_zero5_n_keep']:
-                badges.append("<span class='badge-zero5-keep'>⚡ 例外残し：主5指数0個×N印（複47.1%）</span>")
-            elif h['is_zero5_pop_keep']:
-                badges.append("<span class='badge-zero5-keep'>⚡ 例外残し：主5指数0個×1〜3人気（複46.1%）</span>")
-
-        if not h['is_complete_cut']:
-            badges.append(f"<span class='badge-ev-border'>🎯 単勝買: {h['border_win_100']:.1f}倍〜（勝負 {h['border_win_110']:.1f}倍〜）</span>")
-
-        if u_no == honmei_num: badges.append("<span class='badge-mark-honmei'>◎ 本命</span>")
-        elif u_no == taikou_num: badges.append("<span class='badge-mark-taikou'>◯ 対抗</span>")
-        elif u_no == ana_num: badges.append("<span class='badge-mark-ana'>🔥 穴特注(保険)</span>")
-
-        j_name = h['騎手']
-        pair_cnt = jockey_umaban_counts.get((j_name, u_no), 1)
-        if j_name and pair_cnt >= 2:
-            badges.append(f"<span class='badge-jockey-same-umaban'>🔥 同馬番複数騎乗(勝負): {j_name}({pair_cnt}回・{u_no}番)</span>")
-
-        in_v = h['印']
-        m2_v = h['M2']
-        c_mk_disp = norm_mark(h['C(マーク)'])
-        if c_mk_disp: badges.append(f"<span class='badge-c-mark'>🏷️ C(マーク): {c_mk_disp}</span>")
-        c_h_disp = norm_mark(h['C(馬)'])
-        if c_h_disp:
-            c_h_txt = "B" if c_h_disp == "B" else c_h_disp
-            badges.append(f"<span class='badge-c-horse'>{c_h_txt}</span>")
-
-        f_eval = h['f_eval']
-        if f_eval == "S評価": badges.append("<span class='badge-f-eval-s'>🔥 F指数 S評価(特注馬)</span>")
-        elif f_eval == "A評価": badges.append("<span class='badge-f-eval-a'>⭐ F指数 A評価</span>")
-        elif f_eval == "B評価": badges.append("<span class='badge-f-eval-b'>📌 F指数 B評価</span>")
-
-        for c_type, c_text in h.get('combo_hits', []):
-            if c_type == "top3_win": badges.append(f"<span class='badge-top3-win'>{c_text}</span>")
-            elif c_type == "new-same-hit": badges.append(f"<span class='badge-new-same-hit'>{c_text}</span>")
-            elif c_type == "new-same-axis": badges.append(f"<span class='badge-new-same-axis'>{c_text}</span>")
-            elif c_type == "course-win": badges.append(f"<span class='badge-course-win'>{c_text}</span>")
-            elif c_type == "course-place": badges.append(f"<span class='badge-course-place'>{c_text}</span>")
-            elif c_type == "course-ana": badges.append(f"<span class='badge-course-ana'>{c_text}</span>")
-            elif c_type == "golden": badges.append(f"<span class='badge-golden-combo'>{c_text}</span>")
-            else: badges.append(f"<span class='badge-value-combo'>{c_text}</span>")
-
-        if in_v == 0: badges.append("<span class='badge-danger-fan'>🚨 前走相手馬券内0頭(凡戦注意)</span>")
-        elif in_v >= 8: badges.append(f"<span class='badge-high-level'>👑 前走相手馬券内{in_v}頭(超ハイレベル)</span>")
-        elif in_v >= 3: badges.append(f"<span class='badge-notebook-hit'>🔥 前走相手馬券内{in_v}頭</span>")
-        if m2_v >= 5: badges.append(f"<span class='badge-cushion-fit'>⭐ 前走相手掲示板{m2_v}頭(出世レース)</span>")
-
-        is_f1_as = h['F順位'] == 1 and h['S順位'] <= 3
-        is_as = h['F順位'] <= 3 and h['S順位'] <= 3
-        if is_f1_as: badges.append("<span class='badge-as-intersect'>🌟 F1×AS交差馬</span>")
-        elif is_as: badges.append("<span class='badge-as-intersect'>👑 AS交差馬 (F&S上位)</span>")
-        if u_no in z_nums: badges.append("<span class='badge-value-combo'>🎯 厳選Z馬</span>")
-        if h['is_rescued']: badges.append("<span class='badge-rescued'>🛡️ 強力加点・保険救済馬</span>")
-        for nb in h['nb_hits']: badges.append(f"<span class='badge-notebook-hit'>{nb}</span>")
-        for stbl in h['stable_hits']: badges.append(f"<span class='badge-stable-hit'>{stbl}</span>")
-
-        c_key = (chosen_venue, h['track'], h['dist'], h['種牡馬'], c_cat)
-        if c_key in CUSHION_DATA_BOOK:
-            judg, stat_txt = CUSHION_DATA_BOOK[c_key]
-            if judg == '最重要': badges.append(f"<span class='badge-cushion-fit'>🌿 クッション特注: {h['種牡馬']} ({stat_txt})</span>")
-
-        fup_val = int(h['Fup2'])
-        fup_rk = int(h['Fup2順位'])
-        if fup_rk == 1 and fup_val >= 5: fup_badge = f"<span class='fup-badge-rank1-high'>👑🔥 {fup_val}点 (順位1位)</span>"
-        elif fup_rk == 1: fup_badge = f"<span class='fup-badge-rank1'>👑 {fup_val}点 (順位1位)</span>"
-        elif fup_val >= 7: fup_badge = f"<span class='fup-badge-top'>⚡ {fup_val}点 (順位{fup_rk})</span>"
-        elif fup_val >= 5: fup_badge = f"<span class='fup-badge-mid'>🔥 {fup_val}点 (順位{fup_rk})</span>"
-        elif fup_rk == 2: fup_badge = f"<span class='val-rank-2'>{fup_val}点 (順位2)</span>"
-        elif fup_rk == 3: fup_badge = f"<span class='val-rank-3'>{fup_val}点 (順位3)</span>"
-        else: fup_badge = f"<span class='fup-badge-low'>{fup_val}点 (順位{fup_rk})</span>"
-
-        f_rk_cls = get_rank_class(h['F順位'])
-        s_rk_cls = get_rank_class(h['S順位'])
-        arm_rk_cls = get_rank_class(h['ARM順位'])
-        tua_rk_cls = get_rank_class(h['TUA順位'])
-        hk_rk_cls = get_rank_class(h['坂路血順位'])
-        tk_rk_cls = get_rank_class(h['時計血順位'])
-        c_rk_cls = get_rank_class(h['コース連順位'])
-        k_rk_cls = get_rank_class(h['血統連順位'])
-        b_rk_cls = get_rank_class(h['バランス順位'])
-
-        s_t4 = h.get('坂路T4', np.nan)
-        s_l2 = h.get('坂路L2', np.nan)
-        s_l1 = h.get('坂路L1', np.nan)
-        w_5f = h.get('ウッド5F', np.nan)
-        w_l1 = h.get('ウッドL1', np.nan)
-        w_best_l1 = h.get('ウッド最速L1', np.nan)
-        w_best_rk = h.get('ウッド最速L1順位', np.nan)
-
-        judge_label, judge_color = parse_and_judge_lap(s_l1, s_l2, s_t4)
-        sakaro_str = f"坂路[4F:{s_t4 if pd.notnull(s_t4) else '---'} | L2:{s_l2 if pd.notnull(s_l2) else '---'} → L1:{s_l1 if pd.notnull(s_l1) else '---'}]" if pd.notnull(s_t4) else "坂路データなし"
-        w_rk_txt = f" (最速L1:{w_best_l1} / 順位{int(w_best_rk)}位)" if pd.notnull(w_best_l1) and pd.notnull(w_best_rk) else ""
-        wood_str = f"ウッド[5F:{w_5f if pd.notnull(w_5f) else '---'} → L1:{w_l1 if pd.notnull(w_l1) else '---'}]{w_rk_txt}" if (pd.notnull(w_5f) or pd.notnull(w_l1)) else "ウッドデータなし"
-
-        m_uid = re.search(r'\d+', str(h['race_uid']))
-        r_num_str = m_uid.group() if m_uid else ''
-        race_place_num_str = f"【{chosen_venue}{r_num_str}R】" if r_num_str else f"【{chosen_venue}】"
-
-        render_html(f"""
-        <div class='{card_cls}'>
-            <div class='horse-card-header'>
-                <span class='race-badge-title'>{race_place_num_str} {u_no}番</span>
-                <span class='horse-card-title'>{h['馬番']}番 {h['馬名']}</span>
-                <span style='color: #9ca3af; font-size: 13.5px;'>（{h['調教師']} / {h['騎手']} / {h['人気順位']}番人気）</span>
-            </div>
-            <div style='margin-bottom: 8px;'>{' '.join(badges)}</div>
-            <ul class='horse-card-list'>
-                <li><strong>主要5大指数</strong>:
-                    F指数: <span class='{f_rk_cls}'>{h['F']} (順位{h['F順位']})</span> /
-                    Fup2: {fup_badge} /
-                    ARM: <span class='{arm_rk_cls}'>{h['ARM']} (順位{h['ARM順位']})</span> /
-                    TUA: <span class='{tua_rk_cls}'>{h['TUA']} (順位{h['TUA順位']})</span> /
-                    S指数: <span class='{s_rk_cls}'>{h['S']} (順位{h['S順位']})</span>
-                </li>
-                <li><strong>対戦レベル評価</strong>: 前走馬券内頭数(印): <strong>{in_v}頭</strong> ｜ 前走掲示板内頭数(M2): <strong>{m2_v}頭</strong></li>
-                <li><strong>調教ラップ＆判定</strong>: <span style='background-color: {judge_color}; color: #fff; padding: 2px 6px; border-radius: 4px; font-weight: bold;'>{judge_label}</span><br>
-                    <span style='font-size: 12.5px; color: #94a3b8;'>{sakaro_str} ｜ {wood_str}</span> ｜ 坂路血: <span class='{hk_rk_cls}'>{h['坂路血順位']}位</span> / 時計血: <span class='{tk_rk_cls}'>{h['時計血順位']}位</span></li>
-                <li><strong>適性・補正順位</strong>: コース連: <span class='{c_rk_cls}'>{h['コース連順位']}位</span> / 血統連: <span class='{k_rk_cls}'>{h['血統連順位']}位</span> / Balance: <span class='{b_rk_cls}'>{h['バランス順位']}位</span></li>
-                <li><strong>血統＆展開</strong>: 父 {h['種牡馬']} ｜ トラック替: {h['芝ダート変わり']} ｜ 前走脚質: {h['前走脚質']}（決手: {h['前走決手']}）｜ 間隔: {h['間隔']}週 ｜ 前場体重: {h['前場体重']}kg</li>
-                <li><strong>12区分補正・期待値ボーダー</strong>: 補正勝率 <span style='color: #fbbf24; font-weight: bold;'>{h['emp_win_rate']:.1f}%</span> / 補正複勝率 <span style='color: #38bdf8; font-weight: bold;'>{h['emp_place_rate']:.1f}%</span> ｜
-                    <span style='color: #fde047; font-weight: bold;'>単勝買: {h['border_win_100']:.1f}倍以上（勝負 {h['border_win_110']:.1f}倍〜） / 複勝買: {h['border_place_100']:.1f}倍〜</span><br>
-                    <span style='font-size: 12px; color: #94a3b8;'>区分評価: {h['annual_top_lbl']} ｜ 総合動的スコア: {h['dynamic_score']:.1f}点</span>
-                </li>
-            </ul>
-        </div>
-        """)
-
-if __name__ == "__main__":
-    main()
+            ev_
