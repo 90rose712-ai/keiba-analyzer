@@ -18,161 +18,152 @@ st.set_page_config(
 )
 
 st.markdown(
-    """
-    <style>
-    /* 上部余白を詰めてスマホのファーストビューを広くする */
-    .block-container {
-        padding-top: 2.2rem !important;
-        padding-bottom: 1.5rem !important;
-        padding-left: 0.8rem !important;
-        padding-right: 0.8rem !important;
-    }
-    /* コンパクトタイトルバー */
-    .app-header {
-        font-size: 1.02rem;
-        font-weight: 800;
-        margin: 0 0 6px 0;
-        padding: 4px 0;
-        line-height: 1.3;
-        border-bottom: 1px solid rgba(150, 150, 150, 0.25);
-    }
-    .app-sub {
-        font-size: 0.70rem;
-        opacity: 0.78;
-        font-weight: 400;
-        display: block;
-        margin-top: 2px;
-    }
-    /* スマホでのセレクトボックスタップ時キーボード立ち上がり防止＆高さ制限 */
-    div[data-baseweb="select"] input {
-        caret-color: transparent !important;
-        pointer-events: none !important;
-    }
-    ul[data-testid="stSelectboxVirtualDropdown"],
-    div[data-baseweb="popover"] ul {
-        max-height: 45vh !important;
-        overflow-y: auto !important;
-    }
-    /* コンパクトなレースサマリーバー */
-    .race-summary {
-        background: rgba(128, 128, 128, 0.12);
-        border: 1px solid rgba(128, 128, 128, 0.25);
-        border-radius: 8px;
-        padding: 8px 10px;
-        margin: 6px 0 10px 0;
-        font-size: 0.83rem;
-        line-height: 1.5;
-    }
-    .race-summary-title {
-        font-size: 0.95rem;
-        font-weight: 800;
-        margin-bottom: 4px;
-    }
-    .race-kpi-row {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 5px 12px;
-        font-size: 0.81rem;
-    }
-    /* バッジ縦潰れ防止・横並び視認性確保 */
-    .badge {
-        display: inline-block;
-        width: auto;
-        height: auto;
-        padding: 2px 7px;
-        margin: 2px 4px 2px 0;
-        border-radius: 6px;
-        font-size: 0.73rem;
-        font-weight: 700;
-        line-height: 1.35;
-        white-space: nowrap;
-    }
-    .badge-golden {
-        background: linear-gradient(135deg, #ff4b1f, #ff9068);
-        color: #ffffff;
-    }
-    .badge-value {
-        background: linear-gradient(135deg, #11998e, #38ef7d);
-        color: #0b2e13;
-    }
-    .badge-fup {
-        background: linear-gradient(135deg, #6a11cb, #2575fc);
-        color: #ffffff;
-    }
-    .badge-hole {
-        background: linear-gradient(135deg, #d31027, #ea384d);
-        color: #ffffff;
-        border: 1px solid #ffd54f;
-    }
-    .badge-warn {
-        background: #fff3cd;
-        color: #856404;
-        border: 1px solid #ffeeba;
-    }
-    .badge-down {
-        background: #cfd8dc;
-        color: #37474f;
-        border: 1px solid #90a4ae;
-    }
-    .badge-trainer {
-        background: #e8eaf6;
-        color: #1a237e;
-        border: 1px solid #c5cae9;
-    }
-    .badge-same {
-        background: #fce4ec;
-        color: #880e4f;
-        border: 1px solid #f8bbd0;
-    }
-    .badge-muted {
-        background: #eceff1;
-        color: #546e7a;
-    }
-    .horse-card {
-        border: 1px solid #dfe6e9;
-        border-radius: 10px;
-        padding: 10px 12px;
-        margin-bottom: 8px;
-        background-color: #ffffff;
-        color: #1a1a1a !important;
-    }
-    .horse-card-top {
-        border-left: 6px solid #ff4b1f;
-        background-color: #fffaf8;
-    }
-    .horse-card-hole {
-        border-left: 6px solid #11998e;
-        background-color: #f6fffb;
-    }
-    .horse-card-bomb {
-        border-left: 6px solid #d31027;
-        background-color: #fff5f7;
-    }
-    .horse-card-low {
-        border-left: 6px solid #b0bec5;
-        background-color: #f5f5f5;
-        opacity: 0.88;
-    }
-    .hole-box {
-        margin-top: 6px;
-        padding: 5px 8px;
-        border-radius: 6px;
-        background: #ffebee;
-        border: 1px solid #ef9a9a;
-        color: #b71c1c;
-        font-size: 0.78rem;
-        font-weight: 700;
-    }
-    </style>
-    """,
+    """<style>
+.block-container {
+    padding-top: 2.2rem !important;
+    padding-bottom: 1.5rem !important;
+    padding-left: 0.8rem !important;
+    padding-right: 0.8rem !important;
+}
+.app-header {
+    font-size: 1.02rem;
+    font-weight: 800;
+    margin: 0 0 6px 0;
+    padding: 4px 0;
+    line-height: 1.3;
+    border-bottom: 1px solid rgba(150, 150, 150, 0.25);
+}
+.app-sub {
+    font-size: 0.70rem;
+    opacity: 0.78;
+    font-weight: 400;
+    display: block;
+    margin-top: 2px;
+}
+div[data-baseweb="select"] input {
+    caret-color: transparent !important;
+    pointer-events: none !important;
+}
+ul[data-testid="stSelectboxVirtualDropdown"],
+div[data-baseweb="popover"] ul {
+    max-height: 45vh !important;
+    overflow-y: auto !important;
+}
+.race-summary {
+    background: rgba(128, 128, 128, 0.12);
+    border: 1px solid rgba(128, 128, 128, 0.25);
+    border-radius: 8px;
+    padding: 8px 10px;
+    margin: 6px 0 10px 0;
+    font-size: 0.83rem;
+    line-height: 1.5;
+}
+.race-summary-title {
+    font-size: 0.95rem;
+    font-weight: 800;
+    margin-bottom: 4px;
+}
+.race-kpi-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px 12px;
+    font-size: 0.81rem;
+}
+.badge {
+    display: inline-block;
+    width: auto;
+    height: auto;
+    padding: 2px 7px;
+    margin: 2px 4px 2px 0;
+    border-radius: 6px;
+    font-size: 0.73rem;
+    font-weight: 700;
+    line-height: 1.35;
+    white-space: nowrap;
+}
+.badge-golden {
+    background: linear-gradient(135deg, #ff4b1f, #ff9068);
+    color: #ffffff;
+}
+.badge-value {
+    background: linear-gradient(135deg, #11998e, #38ef7d);
+    color: #0b2e13;
+}
+.badge-fup {
+    background: linear-gradient(135deg, #6a11cb, #2575fc);
+    color: #ffffff;
+}
+.badge-hole {
+    background: linear-gradient(135deg, #d31027, #ea384d);
+    color: #ffffff;
+    border: 1px solid #ffd54f;
+}
+.badge-warn {
+    background: #fff3cd;
+    color: #856404;
+    border: 1px solid #ffeeba;
+}
+.badge-down {
+    background: #cfd8dc;
+    color: #37474f;
+    border: 1px solid #90a4ae;
+}
+.badge-trainer {
+    background: #e8eaf6;
+    color: #1a237e;
+    border: 1px solid #c5cae9;
+}
+.badge-same {
+    background: #fce4ec;
+    color: #880e4f;
+    border: 1px solid #f8bbd0;
+}
+.badge-muted {
+    background: #eceff1;
+    color: #546e7a;
+}
+.horse-card {
+    border: 1px solid #dfe6e9;
+    border-radius: 10px;
+    padding: 10px 12px;
+    margin-bottom: 8px;
+    background-color: #ffffff;
+    color: #1a1a1a !important;
+}
+.horse-card-top {
+    border-left: 6px solid #ff4b1f;
+    background-color: #fffaf8;
+}
+.horse-card-hole {
+    border-left: 6px solid #11998e;
+    background-color: #f6fffb;
+}
+.horse-card-bomb {
+    border-left: 6px solid #d31027;
+    background-color: #fff5f7;
+}
+.horse-card-low {
+    border-left: 6px solid #b0bec5;
+    background-color: #f5f5f5;
+    opacity: 0.88;
+}
+.hole-box {
+    margin-top: 6px;
+    padding: 5px 8px;
+    border-radius: 6px;
+    background: #ffebee;
+    border: 1px solid #ef9a9a;
+    color: #b71c1c;
+    font-size: 0.78rem;
+    font-weight: 700;
+}
+</style>""",
     unsafe_allow_html=True,
 )
 
 # =========================================================
 # 2. 定数定義（PDF基準表・特選30厩舎）
 # =========================================================
-# S・F指数レースバランス攻略（PDF基準表：1〜3位平均）
-# key: (トラック, SFクラス) -> (S低上限, S高下限, F低上限, F高下限)
 SF_THRESH = {
     ("芝", "1勝"):     (52.3, 55.3, 62.6, 65.0),
     ("芝", "2勝・3勝"): (53.3, 55.7, 64.0, 66.0),
@@ -339,6 +330,14 @@ def fmt_rank(val) -> str:
     return str(int(val)) if pd.notna(val) else "-"
 
 
+def fmt_val(val) -> str:
+    if pd.isna(val):
+        return "-"
+    if isinstance(val, float) and val.is_integer():
+        return str(int(val))
+    return str(val)
+
+
 def mobile_chip_selector(label: str, options: list, state_key: str):
     if not options:
         return None
@@ -436,7 +435,6 @@ def analyze_dataframe(raw_df: pd.DataFrame) -> pd.DataFrame:
     same_jockey_cnt = df.groupby(["日付", "騎手", "馬番"])["場所R"].transform("count")
     df["同馬番騎手"] = (same_jockey_cnt >= 2) & (df["騎手"] != "")
 
-    # F平均・F断層・F3要件
     race_f_mean = df.groupby(["日付", "場所R"])["F指数"].transform("mean")
     df["F平均差"] = (df["F指数"] - race_f_mean).round(2)
 
@@ -501,14 +499,12 @@ def analyze_dataframe(raw_df: pd.DataFrame) -> pd.DataFrame:
     df["flg_3Idx_FCB"] = (df["F指数順位"] <= 3) & (df["コース連順位"] <= 3) & (df["血統連順位"] <= 3)
     df["flg_3Idx_FSC"] = (df["F指数順位"] <= 3) & (df["坂路調順位"] <= 3) & (df["コース連順位"] <= 3)
 
-    # ノートブック系
     df["flg_Dirt_GoldLead"] = (df["トラック"] == "ダ") & (df["S指数順位"] == 1) & (df["推定枠"] >= 6) & (df["前馬体重_num"] >= 480)
     df["flg_ARM1_Fup67"] = (df["ARMS指数順位"] == 1) & (df["Fup2指数"].isin([6, 7]))
     df["flg_TUA190_Dirt"] = (df["トラック"] == "ダ") & (df["TUA指数"] >= 190) & (df["TUA指数順位"] <= 3) & (df["S指数順位"] <= 8)
     df["flg_ARMS120"] = (~df["クラス区分"].isin(["新馬", "障害"])) & (df["ARMS指数"] >= 120)
     df["flg_Mark_CNZM"] = df["印_norm"].isin(["C", "N", "Z", "M"])
 
-    # FINISH-UP2 騎手狙い目
     df["flg_FUP2_Keizoku"] = (
         (df["騎手区分"] == "継続")
         & (df["Fup2指数"].isin([6, 7]))
@@ -528,26 +524,21 @@ def analyze_dataframe(raw_df: pd.DataFrame) -> pd.DataFrame:
     df["flg_Graded_F66_Ten"] = (df["クラスLv"] >= 5) & (df["F指数"] >= 66) & (df["騎手区分"] == "テン乗り")
     df["flg_TrackChange"] = df["芝ダート変わり"].isin(["芝→ダ", "ダ→芝"])
 
-    # PDF S・Fバランス攻略フラグ
     df["flg_SF_SHigh_F1_68"] = (df["S水準"] == "高") & (df["F指数順位"] == 1) & (df["F指数"] >= 68)
     df["flg_SF_SLow_F70"] = (df["S水準"] == "低") & (df["F指数順位"] <= 3) & (df["F指数"] >= 70)
     df["flg_SF_FLow_S60"] = (df["F水準"] == "低") & (df["S指数順位"] <= 3) & (df["S指数"] >= 60)
     df["flg_SF_BothHigh"] = (df["S水準"] == "高") & (df["F水準"] == "高") & (df["S指数順位"] <= 3) & (df["F指数順位"] <= 3)
     df["flg_SF_BothLow"] = (df["S水準"] == "低") & (df["F水準"] == "低") & (df["S指数順位"] <= 3) & (df["F指数順位"] <= 3)
 
-    # 特選30厩舎
     df["特選厩舎メモ"] = df["調教師"].map(lambda t: SPECIAL_TRAINERS.get(t, ""))
     df["flg_SpecialTrainer"] = df["特選厩舎メモ"] != ""
 
-    # ---------------------------------------------------------
     # ステップ1：修正案V2 動的スコア算出（印M強化含む）
-    # ---------------------------------------------------------
     scores, tags_list, tiers = [], [], []
     for row in df.to_dict("records"):
         sc = 0
         tags = []
 
-        # F指数コア
         if row["flg_F72"]:
             sc += 55
             tags.append(("🔥F72超鉄板", "golden"))
@@ -565,7 +556,6 @@ def analyze_dataframe(raw_df: pd.DataFrame) -> pd.DataFrame:
             sc += 25
             tags.append(("⚡S60超", "value"))
 
-        # 実証クロス（全6.1万行検証ベース）
         if row["flg_F1_S3_C3"]:
             sc += 50
             tags.append(("👑F1×S3×コ3", "golden"))
@@ -604,7 +594,6 @@ def analyze_dataframe(raw_df: pd.DataFrame) -> pd.DataFrame:
             sc += 45
             tags.append(("🌿芝S3×Fup3", "golden"))
 
-        # FINISH-UP2 騎手狙い目
         if row["flg_FUP2_Keizoku_Pop1"]:
             sc += 65
             tags.append(("🟣FUP2継続×1人気", "fup"))
@@ -619,7 +608,6 @@ def analyze_dataframe(raw_df: pd.DataFrame) -> pd.DataFrame:
             sc += 15
             tags.append(("重賞F66×テン乗り", "fup"))
 
-        # ノートブック系
         if row["flg_Dirt_GoldLead"]:
             sc += 55
             tags.append(("🏆ダ黄金先行", "golden"))
@@ -633,7 +621,6 @@ def analyze_dataframe(raw_df: pd.DataFrame) -> pd.DataFrame:
             sc += 25
             tags.append(("💰ARMS120+", "value"))
 
-        # 印（N: +55, C: +40, M: +30強化, Z: +15）
         if row["印_norm"] == "N":
             sc += 55
             tags.append(("🔥印N(なごり)", "golden"))
@@ -647,7 +634,6 @@ def analyze_dataframe(raw_df: pd.DataFrame) -> pd.DataFrame:
             sc += 15
             tags.append(("印Z", "warn"))
 
-        # PDF S・Fバランス攻略
         if row["flg_SF_SHigh_F1_68"]:
             sc += 25
             tags.append(("📈S高×F1(68+)", "golden"))
@@ -662,7 +648,6 @@ def analyze_dataframe(raw_df: pd.DataFrame) -> pd.DataFrame:
             sc -= 15
             tags.append(("⚠️両低水準割引(-15)", "down"))
 
-        # 補助要素
         if row["同馬番騎手"]:
             sc += 3
             tags.append(("同馬番騎手", "same"))
@@ -672,7 +657,6 @@ def analyze_dataframe(raw_df: pd.DataFrame) -> pd.DataFrame:
         if row["flg_TrackChange"] and sc >= 25:
             tags.append((f"替:{row['芝ダート変わり']}", "warn"))
 
-        # 基礎点（回収率トップ層のARM1・TUA1・Fup2 1位を強化）
         if row["F指数順位"] == 1:
             sc += 15
         elif row["F指数順位"] in (2, 3):
@@ -703,11 +687,8 @@ def analyze_dataframe(raw_df: pd.DataFrame) -> pd.DataFrame:
     df["根拠タグ"] = tags_list
     df["狙い目区分"] = tiers
 
-    # ---------------------------------------------------------
     # ステップ2：単勝30倍相当（9番人気以下）黄金穴馬アラート判定
-    # ---------------------------------------------------------
-    hole_flags = []
-    hole_patterns_list = []
+    hole_flags, hole_patterns_list = [], []
     hole_arms_flags, hole_nige_flags, hole_short_flags, hole_fup_flags, hole_mark_flags = [], [], [], [], []
 
     for idx_r, row in enumerate(df.to_dict("records")):
@@ -723,43 +704,33 @@ def analyze_dataframe(raw_df: pd.DataFrame) -> pd.DataFrame:
             is_rest12 = pd.notna(row["間隔_num"]) and row["間隔_num"] >= 12
             is_shiba = row["トラック"] == "芝"
 
-            # ① スコアV2>=20 × 前走逃 (単回177.8%)
             if row["動的スコア"] >= 20 and is_nige:
                 h_pats.append("スコア20+×前走逃(単回178%)")
                 f_nige = True
-            # ② ARMS120+ × 前走逃/先 (単回167.9%)
             if row["flg_ARMS120"] and is_nige_sen:
                 h_pats.append("ARMS120+×前走逃先(単回168%)")
                 f_arms = True
-            # ③ 休み明け12週+ × 距離短縮 (単回147.9%)
             if is_rest12 and is_short:
                 h_pats.append("休み12週+×短縮(単回148%)")
                 f_short = True
-            # ④ ARMS120+ × テン乗り (単回140.9%)
             if row["flg_ARMS120"] and row["騎手区分"] == "テン乗り":
                 h_pats.append("ARMS120+×テン乗り(単回141%)")
                 f_arms = True
-            # ⑤ ARMS120+ × 芝ダ替わりなし (単回135.0%)
             if row["flg_ARMS120"] and (not row["flg_TrackChange"]):
                 h_pats.append("ARMS120+×芝ダ継続(単回135%)")
                 f_arms = True
-            # ⑥ 大幅短縮(-400m+) × 芝 (単回125.7%)
             if is_big_short and is_shiba:
                 h_pats.append("大幅短縮-400×芝(単回126%)")
                 f_short = True
-            # ⑦ 前走逃 × Fup2 1〜3位 (単回124.4%)
             if is_nige and pd.notna(row["Fup2指数順位"]) and row["Fup2指数順位"] <= 3:
                 h_pats.append("前走逃×Fup2上位(単回124%)")
                 f_nige = True
-            # ⑧ Fup2 1位 × 芝 (単回123.4%)
             if row["Fup2指数順位"] == 1 and is_shiba:
                 h_pats.append("Fup2 1位×芝(単回123%)")
                 f_fup = True
-            # ⑨ 前走逃 × 芝 (単回119.7%)
             if is_nige and is_shiba:
                 h_pats.append("前走逃×芝(単回120%)")
                 f_nige = True
-            # ⑩ 印(N/C/M/Z)該当 (単回112.6% / 印C複回130.9%)
             if row["flg_Mark_CNZM"]:
                 mark_lbl = f"印{row['印_norm']}(複回131%)" if row["印_norm"] == "C" else f"印{row['印_norm']}(単回113%)"
                 h_pats.append(mark_lbl)
@@ -775,12 +746,11 @@ def analyze_dataframe(raw_df: pd.DataFrame) -> pd.DataFrame:
         hole_mark_flags.append(f_mark)
 
         if is_gold_hole:
-            # 根拠タグの先頭に黄金穴馬バッジを追加
             df.at[idx_r, "根拠タグ"] = [("🌋30倍相当・黄金穴馬", "hole")] + df.at[idx_r, "根拠タグ"]
 
     df["flg_GoldHole"] = hole_flags
     df["穴馬パターン"] = hole_patterns_list
-    df["穴馬情報"] = [ " / ".join(p) if p else "" for p in hole_patterns_list ]
+    df["穴馬情報"] = [" / ".join(p) if p else "" for p in hole_patterns_list]
     df["flg_Hole_ARMS"] = hole_arms_flags
     df["flg_Hole_Nige"] = hole_nige_flags
     df["flg_Hole_Short"] = hole_short_flags
@@ -831,7 +801,6 @@ def judge_race_rating(rdf: pd.DataFrame):
     else:
         gap_txt = "F差-"
 
-    # PDF基準表によるS・F水準テキスト
     s_lv = rdf["S水準"].iloc[0] if len(rdf) else ""
     f_lv = rdf["F水準"].iloc[0] if len(rdf) else ""
     s_m = rdf["S上位3平均"].iloc[0] if len(rdf) else np.nan
@@ -863,6 +832,56 @@ def render_badges_html(tags) -> str:
     return "".join(f'<span class="badge badge-{kind}">{text}</span>' for text, kind in tags)
 
 
+def build_horse_card_html(row: dict) -> str:
+    """インデント・空行を一切含めずに安全な1行HTMLを生成（Markdownコードブロック誤認防止）"""
+    card_cls = "horse-card"
+    if row["flg_GoldHole"]:
+        card_cls += " horse-card-bomb"
+    elif row["動的スコア"] >= 75:
+        card_cls += " horse-card-top"
+    elif row["動的スコア"] >= 45:
+        card_cls += " horse-card-hole"
+    elif row["動的スコア"] < 20:
+        card_cls += " horse-card-low"
+
+    umaban_txt = fmt_rank(row["馬番"])
+    pop_txt = f"{int(row['単勝人気順位'])}人気" if pd.notna(row["単勝人気順位"]) else "人気-"
+    b_txt = " [B]" if row["ブリンカー(B)"] else ""
+    badges_html = render_badges_html(row["根拠タグ"])
+    trainer_note = f"（{row['特選厩舎メモ']}）" if row["特選厩舎メモ"] else ""
+    dist_diff_txt = f"{int(row['距離差']):+d}m" if pd.notna(row["距離差"]) else "-"
+
+    parts = [
+        f'<div class="{card_cls}">',
+        '<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:4px;">',
+        f'<div style="font-size:0.98rem; font-weight:700; color:#111;">{umaban_txt}番 {row["馬名"]}{b_txt} '
+        f'<span style="font-size:0.82rem; color:#444; font-weight:500;">（{pop_txt}｜{row["騎手"]}[{row["騎手区分"]}]｜{row["調教師"]}{trainer_note}）</span></div>',
+        f'<div style="font-weight:700; font-size:0.88rem; color:#111;">{row["狙い目区分"]}（{row["動的スコア"]}pt）</div>',
+        '</div>',
+        f'<div style="margin-top:4px;">{badges_html}</div>',
+    ]
+
+    if row["flg_GoldHole"]:
+        parts.append(f'<div class="hole-box">🌋 単勝30倍相当・黄金穴馬アラート：{row["穴馬情報"]}</div>')
+
+    parts.append(
+        f'<div style="margin-top:5px; font-size:0.81rem; color:#222;">'
+        f'<b>F:</b>{fmt_val(row["F指数"])}({fmt_rank(row["F指数順位"])}位/{row["F3要件評価"]}) ｜ '
+        f'<b>S:</b>{fmt_val(row["S指数"])}({fmt_rank(row["S指数順位"])}位) ｜ '
+        f'<b>ARM:</b>{fmt_val(row["ARMS指数"])}({fmt_rank(row["ARMS指数順位"])}位) ｜ '
+        f'<b>TUA:</b>{fmt_val(row["TUA指数"])}({fmt_rank(row["TUA指数順位"])}位) ｜ '
+        f'<b>Fup2:</b>{fmt_val(row["Fup2指数"])}({fmt_rank(row["Fup2指数順位"])}位)'
+        f'</div>'
+    )
+    parts.append(
+        f'<div style="margin-top:3px; font-size:0.77rem; color:#444;">'
+        f'父:{row["種牡馬"]} ｜ {row["芝ダート変わり"]} ｜ 距離差:{dist_diff_txt} ｜ 脚質:{row["前走脚質"]} ｜ 前走:{row["前走着順"]} ｜ 間隔:{row["間隔"]} ｜ {row["前走騎手・今走騎手"]}'
+        f'</div>'
+    )
+    parts.append('</div>')
+    return "".join(parts)
+
+
 def style_rank_cell(val):
     if pd.isna(val):
         return ""
@@ -883,12 +902,9 @@ def style_rank_cell(val):
 # 5. メインUI（コンパクトヘッダー ＋ GitHub自動読込）
 # =========================================================
 st.markdown(
-    """
-    <div class="app-header">
-        🏇 競馬12.4 V2｜46列＆黄金穴馬アナライザー
-        <span class="app-sub">F → S → ARM → TUA → Fup2 → 坂路調 → 坂路血 → 時計血 → コース連 → 血統連 → バランス</span>
-    </div>
-    """,
+    '<div class="app-header">🏇 競馬12.4 V2｜46列＆黄金穴馬アナライザー'
+    '<span class="app-sub">F → S → ARM → TUA → Fup2 → 坂路調 → 坂路血 → 時計血 → コース連 → 血統連 → バランス</span>'
+    '</div>',
     unsafe_allow_html=True,
 )
 
@@ -927,7 +943,6 @@ except Exception as e:
     st.error(f"CSVの読み込み・解析に失敗しました: {e}")
     st.stop()
 
-# 複数日が含まれるCSVの場合は日付選択チップを表示（最新日を自動選択）
 all_dates = sorted(df["日付"].dropna().unique().tolist(), reverse=True)
 if len(all_dates) > 1:
     with st.sidebar:
@@ -1015,22 +1030,19 @@ with tab_race:
     target_cnt = int((rdf["動的スコア"] >= 45).sum())
     hole_cnt = int(rdf["flg_GoldHole"].sum())
 
-    st.markdown(
-        f"""
-        <div class="race-summary">
-            <div class="race-summary-title">{selected_race}｜{rdf['レースクラス'].iloc[0]}｜{rdf['距離'].iloc[0]}（{rdf['日付'].iloc[0]}）</div>
-            <div class="race-kpi-row">
-                <span>評価: <b>{rating}</b></span>
-                <span><b>{mode}</b></span>
-                <span>{gap_txt}</span>
-                <span>狙い目: <b>{target_cnt}/{len(rdf)}頭</b></span>
-                <span>🌋黄金穴: <b>{hole_cnt}頭</b></span>
-                <span>{bal_txt}</span>
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    summary_html = "".join([
+        '<div class="race-summary">',
+        f'<div class="race-summary-title">{selected_race}｜{rdf["レースクラス"].iloc[0]}｜{rdf["距離"].iloc[0]}（{rdf["日付"].iloc[0]}）</div>',
+        '<div class="race-kpi-row">',
+        f'<span>評価: <b>{rating}</b></span>',
+        f'<span><b>{mode}</b></span>',
+        f'<span>{gap_txt}</span>',
+        f'<span>狙い目: <b>{target_cnt}/{len(rdf)}頭</b></span>',
+        f'<span>🌋黄金穴: <b>{hole_cnt}頭</b></span>',
+        f'<span>{bal_txt}</span>',
+        '</div></div>',
+    ])
+    st.markdown(summary_html, unsafe_allow_html=True)
 
     sort_opt = st.radio("並び順", ["スコア順", "馬番順", "黄金穴馬優先"], horizontal=True, label_visibility="collapsed")
     if sort_opt == "スコア順":
@@ -1046,57 +1058,7 @@ with tab_race:
         st.caption(f"※フィルタ適用中（表示: {len(card_df)}頭）")
 
     for row in card_df.to_dict("records"):
-        card_cls = "horse-card"
-        if row["flg_GoldHole"]:
-            card_cls += " horse-card-bomb"
-        elif row["動的スコア"] >= 75:
-            card_cls += " horse-card-top"
-        elif row["動的スコア"] >= 45:
-            card_cls += " horse-card-hole"
-        elif row["動的スコア"] < 20:
-            card_cls += " horse-card-low"
-
-        umaban_txt = fmt_rank(row["馬番"])
-        pop_txt = f"{int(row['単勝人気順位'])}人気" if pd.notna(row["単勝人気順位"]) else "人気-"
-        b_txt = " [B]" if row["ブリンカー(B)"] else ""
-        badges_html = render_badges_html(row["根拠タグ"])
-        trainer_note = f"（{row['特選厩舎メモ']}）" if row["特選厩舎メモ"] else ""
-        dist_diff_txt = f"{int(row['距離差']):+d}m" if pd.notna(row["距離差"]) else "-"
-
-        hole_html = ""
-        if row["flg_GoldHole"]:
-            hole_html = f'<div class="hole-box">🌋 単勝30倍相当・黄金穴馬アラート：{row["穴馬情報"]}</div>'
-
-        st.markdown(
-            f"""
-            <div class="{card_cls}">
-                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:4px;">
-                    <div style="font-size:0.98rem; font-weight:700; color:#111;">
-                        {umaban_txt}番 {row['馬名']}{b_txt}
-                        <span style="font-size:0.82rem; color:#444; font-weight:500;">
-                            （{pop_txt}｜{row['騎手']}[{row['騎手区分']}]｜{row['調教師']}{trainer_note}）
-                        </span>
-                    </div>
-                    <div style="font-weight:700; font-size:0.88rem; color:#111;">
-                        {row['狙い目区分']}（{row['動的スコア']}pt）
-                    </div>
-                </div>
-                <div style="margin-top:4px;">{badges_html}</div>
-                {hole_html}
-                <div style="margin-top:5px; font-size:0.81rem; color:#222;">
-                    <b>F:</b>{row['F指数']}({fmt_rank(row['F指数順位'])}位/{row['F3要件評価']}) ｜
-                    <b>S:</b>{row['S指数']}({fmt_rank(row['S指数順位'])}位) ｜
-                    <b>ARM:</b>{row['ARMS指数']}({fmt_rank(row['ARMS指数順位'])}位) ｜
-                    <b>TUA:</b>{row['TUA指数']}({fmt_rank(row['TUA指数順位'])}位) ｜
-                    <b>Fup2:</b>{row['Fup2指数']}({fmt_rank(row['Fup2指数順位'])}位)
-                </div>
-                <div style="margin-top:3px; font-size:0.77rem; color:#444;">
-                    父:{row['種牡馬']} ｜ {row['芝ダート変わり']} ｜ 距離差:{dist_diff_txt} ｜ 脚質:{row['前走脚質']} ｜ 前走:{row['前走着順']} ｜ 間隔:{row['間隔']} ｜ {row['前走騎手・今走騎手']}
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
+        st.markdown(build_horse_card_html(row), unsafe_allow_html=True)
 
     with st.expander("📋 全11指数一覧表を開く", expanded=False):
         table_cols = [
@@ -1136,11 +1098,9 @@ with tab_pack:
     if rating.startswith("C級"):
         st.warning("⚠️ 大混戦・根拠薄のため「見送り推奨」または資金を抑えた手広め構えを推奨します。")
 
-    # 1列目：V2スコア最上位（両低水準割引馬のみの場合は注意表示）
     axis = rdf_sorted.head(1)
     used_uma = set(axis["馬番"].tolist())
 
-    # 2列目：本線相手（V2スコア45以上、F1〜3位、印N/C/M、ARMS120+、FUP2継続、ダートF1×TUA3等）
     col2_pool = rdf_sorted[~rdf_sorted["馬番"].isin(used_uma)]
     col2_pick = col2_pool[
         (col2_pool["動的スコア"] >= 45)
@@ -1153,7 +1113,6 @@ with tab_pack:
     ].head(4)
     used_uma.update(col2_pick["馬番"].tolist())
 
-    # 3列目：ヒモ穴・押さえ（黄金穴馬を最優先で組み込み＋コース連/血統連/バランス上位）
     col3_pool = rdf_sorted[~rdf_sorted["馬番"].isin(used_uma)]
     col3_holes = col3_pool[col3_pool["flg_GoldHole"]]
     col3_others = col3_pool[
@@ -1167,7 +1126,6 @@ with tab_pack:
     ]
     col3_pick = pd.concat([col3_holes, col3_others], ignore_index=True).head(5)
 
-    # 独立：🌋単勝30倍相当・黄金穴馬特注枠（全頭表示）
     bomb_horses = rdf_sorted[rdf_sorted["flg_GoldHole"]]
 
     p1, p2, p3 = st.columns(3)
@@ -1175,7 +1133,7 @@ with tab_pack:
         st.markdown("#### ◎ 1列目（本命軸）")
         for r in axis.to_dict("records"):
             warn_s = " ⚠️両低割引" if r["flg_SF_BothLow"] else ""
-            st.success(f"**{fmt_rank(r['馬番'])}番 {r['馬名']}**（{r['動的スコア']}pt / F:{r['F指数']} / {fmt_rank(r['単勝人気順位'])}人気）{warn_s}")
+            st.success(f"**{fmt_rank(r['馬番'])}番 {r['馬名']}**（{r['動的スコア']}pt / F:{fmt_val(r['F指数'])} / {fmt_rank(r['単勝人気順位'])}人気）{warn_s}")
     with p2:
         st.markdown("#### ○▲ 2列目（本線相手）")
         if len(col2_pick) == 0:
