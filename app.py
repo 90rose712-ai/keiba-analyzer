@@ -162,8 +162,22 @@ div[data-baseweb="popover"] ul {
 )
 
 # =========================================================
-# 2. 定数定義（PDF基準表・特選30厩舎）
+# 2. 定数定義（印マスタ・PDF基準表・特選30厩舎）
 # =========================================================
+# 印の定義: アルファベット -> (表示バッジ名, 加点, バッジ種別, 穴馬アラート表記)
+MARK_SPECS = {
+    "N": ("🔥印N(なごり)", 55, "golden", "印N(なごり)"),
+    "C": ("✨印C(ウッド)", 40, "golden", "印C(複回131%)"),
+    "F": ("💎印F(ARMS×FUP)", 35, "golden", "印F(ARMS×FUP)"),
+    "Y": ("🏠印Y(吉岡厩舎)", 35, "golden", "印Y(吉岡厩舎)"),
+    "D": ("🏜️印D(ダートで食う)", 35, "value", "印D(ダートで食う)"),
+    "M": ("💣印M(穴)", 30, "value", "印M(穴)"),
+    "Z": ("印Z", 15, "warn", "印Z"),
+}
+
+TARGET_MARK_SET = set(MARK_SPECS.keys())
+STRONG_MARK_SET = {"N", "C", "F", "Y", "D", "M"}
+
 SF_THRESH = {
     ("芝", "1勝"):     (52.3, 55.3, 62.6, 65.0),
     ("芝", "2勝・3勝"): (53.3, 55.7, 64.0, 66.0),
@@ -216,6 +230,18 @@ def norm_text(val) -> str:
     if pd.isna(val):
         return ""
     return unicodedata.normalize("NFKC", str(val)).strip()
+
+
+def extract_marks(val) -> list:
+    """印セルからアルファベットを重複なく抽出（全角・複数文字対応）"""
+    s = norm_text(val).upper()
+    if not s:
+        return []
+    seen = []
+    for ch in re.findall(r"[A-Z]", s):
+        if ch not in seen:
+            seen.append(ch)
+    return seen
 
 
 def parse_first_int(val):
@@ -377,6 +403,12 @@ def mobile_chip_selector(label: str, options: list, state_key: str):
 def analyze_dataframe(raw_df: pd.DataFrame) -> pd.DataFrame:
     df = raw_df.copy()
 
+    # 印列の表記揺れ（印(C,N,Z,M) や 印 等）を統一
+    if "印(C,N,Z,M)" not in df.columns:
+        mark_candidates = [c for c in df.columns if "印" in c]
+        if mark_candidates:
+            df["印(C,N,Z,M)"] = df[mark_candidates[0]]
+
     expected_cols = [
         "日付", "場所R", "レースクラス", "距離", "馬番", "ブリンカー(B)",
         "馬名", "調教師", "騎手", "単勝人気順位", "印(C,N,Z,M)",
@@ -403,7 +435,9 @@ def analyze_dataframe(raw_df: pd.DataFrame) -> pd.DataFrame:
     for col in str_cols:
         df[col] = df[col].apply(norm_text)
 
-    df["印_norm"] = df["印(C,N,Z,M)"].apply(lambda x: norm_text(x).upper())
+    # 印の抽出（C, N, Z, M, F, Y, D + 任意のアルファベット）
+    df["印リスト"] = df["印(C,N,Z,M)"].apply(extract_marks)
+    df["印_norm"] = df["印リスト"].apply(lambda lst: ",".join(lst))
 
     num_cols = [
         "馬番", "単勝人気順位", "前走相手次走馬券内", "前走相手次走掲示板", "距離差",
@@ -503,7 +537,14 @@ def analyze_dataframe(raw_df: pd.DataFrame) -> pd.DataFrame:
     df["flg_ARM1_Fup67"] = (df["ARMS指数順位"] == 1) & (df["Fup2指数"].isin([6, 7]))
     df["flg_TUA190_Dirt"] = (df["トラック"] == "ダ") & (df["TUA指数"] >= 190) & (df["TUA指数順位"] <= 3) & (df["S指数順位"] <= 8)
     df["flg_ARMS120"] = (~df["クラス区分"].isin(["新馬", "障害"])) & (df["ARMS指数"] >= 120)
-    df["flg_Mark_CNZM"] = df["印_norm"].isin(["C", "N", "Z", "M"])
+
+    # 印フラグ（全印・新印F/Y/D個別・強印）
+    df["flg_Mark_Any"] = df["印リスト"].apply(lambda lst: any(m in TARGET_MARK_SET for m in lst))
+    df["flg_Mark_Strong"] = df["印リスト"].apply(lambda lst: any(m in STRONG_MARK_SET for m in lst))
+    df["flg_Mark_N"] = df["印リスト"].apply(lambda lst: "N" in lst)
+    df["flg_Mark_F"] = df["印リスト"].apply(lambda lst: "F" in lst)
+    df["flg_Mark_Y"] = df["印リスト"].apply(lambda lst: "Y" in lst)
+    df["flg_Mark_D"] = df["印リスト"].apply(lambda lst: "D" in lst)
 
     df["flg_FUP2_Keizoku"] = (
         (df["騎手区分"] == "継続")
@@ -533,7 +574,7 @@ def analyze_dataframe(raw_df: pd.DataFrame) -> pd.DataFrame:
     df["特選厩舎メモ"] = df["調教師"].map(lambda t: SPECIAL_TRAINERS.get(t, ""))
     df["flg_SpecialTrainer"] = df["特選厩舎メモ"] != ""
 
-    # ステップ1：修正案V2 動的スコア算出（印M強化含む）
+    # ステップ1：修正案V2 動的スコア算出（新印F・Y・D完全対応）
     scores, tags_list, tiers = [], [], []
     for row in df.to_dict("records"):
         sc = 0
@@ -621,18 +662,15 @@ def analyze_dataframe(raw_df: pd.DataFrame) -> pd.DataFrame:
             sc += 25
             tags.append(("💰ARMS120+", "value"))
 
-        if row["印_norm"] == "N":
-            sc += 55
-            tags.append(("🔥印N(なごり)", "golden"))
-        elif row["印_norm"] == "C":
-            sc += 40
-            tags.append(("✨印C(ウッド)", "golden"))
-        elif row["印_norm"] == "M":
-            sc += 30
-            tags.append(("💣印M(穴)", "value"))
-        elif row["印_norm"] == "Z":
-            sc += 15
-            tags.append(("印Z", "warn"))
+        # 印（C, N, Z, M, F, Y, D および任意アルファベット対応）
+        for m_ch in row["印リスト"]:
+            if m_ch in MARK_SPECS:
+                lbl, pts, kind, _ = MARK_SPECS[m_ch]
+                sc += pts
+                tags.append((lbl, kind))
+            else:
+                sc += 10
+                tags.append((f"印{m_ch}", "warn"))
 
         if row["flg_SF_SHigh_F1_68"]:
             sc += 25
@@ -731,9 +769,9 @@ def analyze_dataframe(raw_df: pd.DataFrame) -> pd.DataFrame:
             if is_nige and is_shiba:
                 h_pats.append("前走逃×芝(単回120%)")
                 f_nige = True
-            if row["flg_Mark_CNZM"]:
-                mark_lbl = f"印{row['印_norm']}(複回131%)" if row["印_norm"] == "C" else f"印{row['印_norm']}(単回113%)"
-                h_pats.append(mark_lbl)
+            if row["flg_Mark_Any"]:
+                m_labels = [MARK_SPECS[m][3] for m in row["印リスト"] if m in MARK_SPECS]
+                h_pats.append("・".join(m_labels))
                 f_mark = True
 
         is_gold_hole = len(h_pats) > 0
@@ -765,7 +803,7 @@ def judge_race_rating(rdf: pd.DataFrame):
     f_gap = rdf["F断層"].iloc[0] if len(rdf) else np.nan
     has_strong_axis = bool(
         (
-            (rdf["印_norm"] == "N")
+            rdf["flg_Mark_N"]
             | rdf["flg_FUP2_Keizoku_Pop1"]
             | (
                 (rdf["F指数"] >= 66)
@@ -950,7 +988,7 @@ if len(all_dates) > 1:
     df = df[df["日付"] == selected_date].copy()
 
 # =========================================================
-# 6. サイドバー：チェックBOXフィルタ（狙い目 ＋ 黄金穴馬）
+# 6. サイドバー：チェックBOXフィルタ（狙い目 ＋ 新印F/Y/D ＋ 黄金穴馬）
 # =========================================================
 with st.sidebar:
     st.divider()
@@ -961,7 +999,7 @@ with st.sidebar:
         "🏃 穴×前走逃げ（スコア20+/Fup上位/芝）": "flg_Hole_Nige",
         "✂️ 穴×距離短縮（休み12週+/大幅短縮芝）": "flg_Hole_Short",
         "🌿 穴×Fup2 1位×芝": "flg_Hole_Fup",
-        "📌 穴×印（N/C/M/Z）": "flg_Hole_Mark",
+        "📌 穴×印（N/C/M/Z/F/Y/D）": "flg_Hole_Mark",
     }
 
     selected_filter_cols = [col for label, col in hole_filters.items() if st.checkbox(label, value=False)]
@@ -971,6 +1009,10 @@ with st.sidebar:
     only_targets = st.checkbox("🔥 狙い目（S/A区分）のみ表示", value=False)
 
     f_filters = {
+        "📌 印すべて（N/C/M/Z/F/Y/D）": "flg_Mark_Any",
+        "💎 印 F（ARMS×FUP）": "flg_Mark_F",
+        "🏠 印 Y（吉岡厩舎狙い目）": "flg_Mark_Y",
+        "🏜️ 印 D（ダートで食う）": "flg_Mark_D",
         "🔥 F指数 72以上（鉄板級）": "flg_F72",
         "💰 ARMS 120以上（新馬・障害除）": "flg_ARMS120",
         "🟣 FINISH-UP2 継続・上級（3勝〜G1/前2-5着）": "flg_FUP2_Keizoku",
@@ -985,7 +1027,6 @@ with st.sidebar:
         "👑 F1 × S1〜3 × コース連1〜3": "flg_F1_S3_C3",
         "📈 PDF: S高水準 × F1位(68+)": "flg_SF_SHigh_F1_68",
         "⚠️ PDF: 両低水準・割引対象": "flg_SF_BothLow",
-        "📌 印（N / C / M / Z）該当馬": "flg_Mark_CNZM",
         "🏠 特選30厩舎": "flg_SpecialTrainer",
     }
 
@@ -1029,6 +1070,7 @@ with tab_race:
     rating, mode, gap_txt, bal_txt = judge_race_rating(rdf)
     target_cnt = int((rdf["動的スコア"] >= 45).sum())
     hole_cnt = int(rdf["flg_GoldHole"].sum())
+    mark_cnt = int(rdf["flg_Mark_Any"].sum())
 
     summary_html = "".join([
         '<div class="race-summary">',
@@ -1038,6 +1080,7 @@ with tab_race:
         f'<span><b>{mode}</b></span>',
         f'<span>{gap_txt}</span>',
         f'<span>狙い目: <b>{target_cnt}/{len(rdf)}頭</b></span>',
+        f'<span>📌印: <b>{mark_cnt}頭</b></span>',
         f'<span>🌋黄金穴: <b>{hole_cnt}頭</b></span>',
         f'<span>{bal_txt}</span>',
         '</div></div>',
@@ -1062,33 +1105,34 @@ with tab_race:
 
     with st.expander("📋 全11指数一覧表を開く", expanded=False):
         table_cols = [
-            "馬番", "馬名", "狙い目区分", "動的スコア", "単勝人気順位", "穴馬情報", "騎手", "騎手区分",
+            "馬番", "馬名", "印_norm", "狙い目区分", "動的スコア", "単勝人気順位", "穴馬情報", "騎手", "騎手区分",
             "F指数", "F指数順位", "S指数", "S指数順位", "ARMS指数", "ARMS指数順位",
             "TUA指数", "TUA指数順位", "Fup2指数", "Fup2指数順位",
             "坂路調指数", "坂路調順位", "坂路血指数", "坂路血順位",
             "時計血指数", "時計血順位", "コース連指数", "コース連順位",
             "血統連指数", "血統連順位", "バランス指数", "バランス順位",
-            "前走着順", "前走脚質", "距離差", "間隔", "芝ダート変わり", "印(C,N,Z,M)",
+            "前走着順", "前走脚質", "距離差", "間隔", "芝ダート変わり",
         ]
         rank_cols = [c for c in table_cols if c.endswith("順位") and c != "単勝人気順位"]
-        styled = rdf[table_cols].style.map(style_rank_cell, subset=rank_cols)
+        styled = rdf[table_cols].rename(columns={"印_norm": "印"}).style.map(style_rank_cell, subset=rank_cols)
         st.dataframe(styled, use_container_width=True, hide_index=True)
 
 with tab_all:
     hole_total = int(filtered_all["flg_GoldHole"].sum())
-    st.markdown(f"**🎯 全レース該当馬一覧（{len(filtered_all)}頭｜うち 🌋黄金穴馬 {hole_total}頭）**")
+    mark_total = int(filtered_all["flg_Mark_Any"].sum())
+    st.markdown(f"**🎯 全レース該当馬一覧（{len(filtered_all)}頭｜📌印 {mark_total}頭｜🌋黄金穴馬 {hole_total}頭）**")
     if len(filtered_all) == 0:
         st.warning("現在のフィルタ条件に該当する馬がいません。サイドバーのチェックを調整してください。")
     else:
         summary_df = filtered_all.sort_values(["flg_GoldHole", "動的スコア", "F指数"], ascending=[False, False, False]).copy()
         summary_df["根拠"] = summary_df["根拠タグ"].apply(lambda ts: " / ".join([t[0] for t in ts]))
         show_cols = [
-            "場所R", "レースクラス", "距離", "馬番", "馬名", "単勝人気順位",
+            "場所R", "レースクラス", "距離", "馬番", "馬名", "印_norm", "単勝人気順位",
             "狙い目区分", "動的スコア", "穴馬情報", "根拠",
             "F指数", "F指数順位", "S指数順位", "ARMS指数", "TUA指数順位", "Fup2指数",
             "騎手区分", "前走着順", "前走脚質", "距離差", "間隔",
         ]
-        st.dataframe(summary_df[show_cols], use_container_width=True, hide_index=True)
+        st.dataframe(summary_df[show_cols].rename(columns={"印_norm": "印"}), use_container_width=True, hide_index=True)
 
 with tab_pack:
     st.markdown(f"**🎫 {selected_race} ハイブリッド馬券パック（V2・黄金穴馬対応）**")
@@ -1105,7 +1149,7 @@ with tab_pack:
     col2_pick = col2_pool[
         (col2_pool["動的スコア"] >= 45)
         | (col2_pool["F指数順位"] <= 3)
-        | col2_pool["印_norm"].isin(["N", "C", "M"])
+        | col2_pool["flg_Mark_Strong"]
         | col2_pool["flg_ARMS120"]
         | col2_pool["flg_Dirt_F1_TUA3"]
         | col2_pool["flg_FUP2_Keizoku"]
@@ -1133,20 +1177,23 @@ with tab_pack:
         st.markdown("#### ◎ 1列目（本命軸）")
         for r in axis.to_dict("records"):
             warn_s = " ⚠️両低割引" if r["flg_SF_BothLow"] else ""
-            st.success(f"**{fmt_rank(r['馬番'])}番 {r['馬名']}**（{r['動的スコア']}pt / F:{fmt_val(r['F指数'])} / {fmt_rank(r['単勝人気順位'])}人気）{warn_s}")
+            m_tag = f" [印:{r['印_norm']}]" if r["印_norm"] else ""
+            st.success(f"**{fmt_rank(r['馬番'])}番 {r['馬名']}{m_tag}**（{r['動的スコア']}pt / F:{fmt_val(r['F指数'])} / {fmt_rank(r['単勝人気順位'])}人気）{warn_s}")
     with p2:
         st.markdown("#### ○▲ 2列目（本線相手）")
         if len(col2_pick) == 0:
             st.write("該当なし")
         for r in col2_pick.to_dict("records"):
-            st.info(f"**{fmt_rank(r['馬番'])}番 {r['馬名']}**（{r['動的スコア']}pt / F{fmt_rank(r['F指数順位'])}位 / {fmt_rank(r['単勝人気順位'])}人気）")
+            m_tag = f" [印:{r['印_norm']}]" if r["印_norm"] else ""
+            st.info(f"**{fmt_rank(r['馬番'])}番 {r['馬名']}{m_tag}**（{r['動的スコア']}pt / F{fmt_rank(r['F指数順位'])}位 / {fmt_rank(r['単勝人気順位'])}人気）")
     with p3:
         st.markdown("#### △☆ 3列目（ヒモ穴・押さえ）")
         if len(col3_pick) == 0:
             st.write("該当なし")
         for r in col3_pick.to_dict("records"):
             h_mark = "🌋" if r["flg_GoldHole"] else "・"
-            st.write(f"{h_mark}**{fmt_rank(r['馬番'])}番 {r['馬名']}**（{r['動的スコア']}pt / {fmt_rank(r['単勝人気順位'])}人気）")
+            m_tag = f" [印:{r['印_norm']}]" if r["印_norm"] else ""
+            st.write(f"{h_mark}**{fmt_rank(r['馬番'])}番 {r['馬名']}{m_tag}**（{r['動的スコア']}pt / {fmt_rank(r['単勝人気順位'])}人気）")
 
     st.divider()
     st.markdown("#### 🌋 単勝30倍相当・黄金穴馬 特注枠（単勝・ワイド・3連ヒモ推奨）")
