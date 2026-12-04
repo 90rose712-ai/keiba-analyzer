@@ -8,34 +8,86 @@ import pandas as pd
 import streamlit as st
 
 # =========================================================
-# 1. ページ設定 & スマホ最適化CSS（ダークモード対応）
+# 1. ページ設定 & スマホ徹底最適化CSS
 # =========================================================
 st.set_page_config(
-    page_title="競馬予想スキル12.4｜46列完全統合アナライザー",
+    page_title="競馬12.4｜46列アナライザー",
     page_icon="🏇",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="collapsed",
 )
 
 st.markdown(
     """
     <style>
-    /* スマホでのセレクトボックスタップ時キーボード立ち上がり防止 */
+    /* 上部余白を詰めてスマホのファーストビューを広くする */
+    .block-container {
+        padding-top: 2.2rem !important;
+        padding-bottom: 1.5rem !important;
+        padding-left: 0.8rem !important;
+        padding-right: 0.8rem !important;
+    }
+    /* コンパクトタイトルバー */
+    .app-header {
+        font-size: 1.05rem;
+        font-weight: 800;
+        margin: 0 0 6px 0;
+        padding: 4px 0;
+        line-height: 1.3;
+        border-bottom: 1px solid rgba(150, 150, 150, 0.25);
+    }
+    .app-sub {
+        font-size: 0.72rem;
+        opacity: 0.75;
+        font-weight: 400;
+        display: block;
+        margin-top: 2px;
+    }
+    /* スマホでのセレクトボックスタップ時キーボード立ち上がり防止＆高さ制限 */
     div[data-baseweb="select"] input {
         caret-color: transparent !important;
         pointer-events: none !important;
+    }
+    ul[data-testid="stSelectboxVirtualDropdown"],
+    div[data-baseweb="popover"] ul {
+        max-height: 45vh !important;
+        overflow-y: auto !important;
+    }
+    /* コンパクトなレースサマリーバー */
+    .race-summary {
+        background: rgba(128, 128, 128, 0.12);
+        border: 1px solid rgba(128, 128, 128, 0.25);
+        border-radius: 8px;
+        padding: 8px 10px;
+        margin: 6px 0 10px 0;
+        font-size: 0.84rem;
+        line-height: 1.5;
+    }
+    .race-summary-title {
+        font-size: 0.96rem;
+        font-weight: 800;
+        margin-bottom: 4px;
+    }
+    .race-kpi-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 12px;
+        font-size: 0.82rem;
+    }
+    .race-kpi-item b {
+        font-weight: 700;
     }
     /* バッジ縦潰れ防止・横並び視認性確保 */
     .badge {
         display: inline-block;
         width: auto;
         height: auto;
-        padding: 2px 8px;
+        padding: 2px 7px;
         margin: 2px 4px 2px 0;
         border-radius: 6px;
-        font-size: 0.78rem;
+        font-size: 0.74rem;
         font-weight: 700;
-        line-height: 1.4;
+        line-height: 1.35;
         white-space: nowrap;
     }
     .badge-golden {
@@ -72,8 +124,8 @@ st.markdown(
     .horse-card {
         border: 1px solid #dfe6e9;
         border-radius: 10px;
-        padding: 12px 14px;
-        margin-bottom: 10px;
+        padding: 10px 12px;
+        margin-bottom: 8px;
         background-color: #ffffff;
         color: #1a1a1a !important;
     }
@@ -228,7 +280,6 @@ def find_repo_csv_files():
     """リポジトリ直下の統合CSVファイルを更新日時順（新しい順）で取得"""
     base_dir = Path(__file__).resolve().parent
     all_csvs = [p for p in base_dir.glob("*.csv") if p.is_file()]
-    # 「統合」を含むファイルを優先し、更新日時の新しい順に並べる
     merged_csvs = [p for p in all_csvs if "統合" in p.name]
     target_list = merged_csvs if merged_csvs else all_csvs
     target_list.sort(key=lambda p: (p.stat().st_mtime, p.name), reverse=True)
@@ -247,6 +298,39 @@ def fmt_rank(val) -> str:
     return str(int(val)) if pd.notna(val) else "-"
 
 
+def mobile_chip_selector(label: str, options: list, state_key: str):
+    """スマホで全項目を1タップ選択できるチップUI（st.pills優先、未対応版は横並びradio）"""
+    if not options:
+        return None
+    if state_key not in st.session_state or st.session_state[state_key] not in options:
+        st.session_state[state_key] = options[0]
+
+    if hasattr(st, "pills"):
+        picked = st.pills(
+            label,
+            options,
+            default=st.session_state[state_key],
+            selection_mode="single",
+            label_visibility="collapsed",
+            key=f"pills_{state_key}",
+        )
+        if picked is not None:
+            st.session_state[state_key] = picked
+        return st.session_state[state_key]
+    else:
+        idx = options.index(st.session_state[state_key])
+        picked = st.radio(
+            label,
+            options,
+            index=idx,
+            horizontal=True,
+            label_visibility="collapsed",
+            key=f"radio_{state_key}",
+        )
+        st.session_state[state_key] = picked
+        return picked
+
+
 # =========================================================
 # 4. 全46列データ解析 & スコアリングエンジン
 # =========================================================
@@ -254,7 +338,6 @@ def fmt_rank(val) -> str:
 def analyze_dataframe(raw_df: pd.DataFrame) -> pd.DataFrame:
     df = raw_df.copy()
 
-    # 列名はすべてNFKC正規化済み（半角括弧）で統一
     expected_cols = [
         "日付", "場所R", "レースクラス", "距離", "馬番", "ブリンカー(B)",
         "馬名", "調教師", "騎手", "単勝人気順位", "印(C,N,Z,M)",
@@ -273,7 +356,6 @@ def analyze_dataframe(raw_df: pd.DataFrame) -> pd.DataFrame:
         if c not in df.columns:
             df[c] = np.nan
 
-    # 文字列正規化
     str_cols = [
         "場所R", "レースクラス", "距離", "ブリンカー(B)", "馬名", "調教師",
         "騎手", "種牡馬", "芝ダート変わり", "前走脚質", "前走着順", "間隔",
@@ -284,7 +366,6 @@ def analyze_dataframe(raw_df: pd.DataFrame) -> pd.DataFrame:
 
     df["印_norm"] = df["印(C,N,Z,M)"].apply(lambda x: norm_text(x).upper())
 
-    # 数値変換
     num_cols = [
         "馬番", "単勝人気順位", "前走相手次走馬券内", "前走相手次走掲示板", "距離差",
         "F指数", "F指数順位", "S指数", "S指数順位",
@@ -308,15 +389,12 @@ def analyze_dataframe(raw_df: pd.DataFrame) -> pd.DataFrame:
     df["トラック"] = [detect_track(d, ch) for d, ch in zip(df["距離"], df["芝ダート変わり"])]
     df["開催場"] = df["場所R"].apply(lambda s: re.sub(r"\d+", "", s))
 
-    # 頭数・推定枠番
     df["頭数"] = df.groupby(["日付", "場所R"])["馬番"].transform("count")
     df["推定枠"] = [estimate_waku(u, n) for u, n in zip(df["馬番"], df["頭数"])]
 
-    # 同馬番騎手（同日・同騎手・同馬番で2鞍以上騎乗）
     same_jockey_cnt = df.groupby(["日付", "騎手", "馬番"])["場所R"].transform("count")
     df["同馬番騎手"] = (same_jockey_cnt >= 2) & (df["騎手"] != "")
 
-    # レース単位のF平均・S平均・F断層・F3要件
     race_f_mean = df.groupby(["日付", "場所R"])["F指数"].transform("mean")
     race_s_mean = df.groupby(["日付", "場所R"])["S指数"].transform("mean")
     df["F平均差"] = (df["F指数"] - race_f_mean).round(2)
@@ -344,7 +422,6 @@ def analyze_dataframe(raw_df: pd.DataFrame) -> pd.DataFrame:
     )
     df["F3要件評価"] = df["F要件数"].map({3: "S", 2: "A", 1: "B", 0: "-"})
 
-    # 各種狙い目フラグ
     df["flg_F72"] = df["F指数"] >= 72
     df["flg_F70_S3"] = (df["F指数"] >= 70) & (df["S指数順位"] <= 3)
     df["flg_F70_or_S60"] = (df["F指数"] >= 70) | (df["S指数"] >= 60)
@@ -360,13 +437,11 @@ def analyze_dataframe(raw_df: pd.DataFrame) -> pd.DataFrame:
     df["flg_3Idx_FCB"] = (df["F指数順位"] <= 3) & (df["コース連順位"] <= 3) & (df["血統連順位"] <= 3)
     df["flg_3Idx_FSC"] = (df["F指数順位"] <= 3) & (df["坂路調順位"] <= 3) & (df["コース連順位"] <= 3)
 
-    # ノートブック系
     df["flg_Dirt_GoldLead"] = (df["トラック"] == "ダ") & (df["S指数順位"] == 1) & (df["推定枠"] >= 6) & (df["前馬体重_num"] >= 480)
     df["flg_ARM1_Fup67"] = (df["ARMS指数順位"] == 1) & (df["Fup2指数"].isin([6, 7]))
     df["flg_TUA190_Dirt"] = (df["トラック"] == "ダ") & (df["TUA指数"] >= 190) & (df["TUA指数順位"] <= 3) & (df["S指数順位"] <= 8)
     df["flg_Mark_CNZM"] = df["印_norm"].apply(lambda s: any(ch in s for ch in ("C", "N", "Z", "M")))
 
-    # FINISH-UP2 騎手狙い目ロジック
     df["flg_FUP2_Keizoku"] = (
         (df["騎手区分"] == "継続")
         & (df["Fup2指数"].isin([6, 7]))
@@ -386,11 +461,9 @@ def analyze_dataframe(raw_df: pd.DataFrame) -> pd.DataFrame:
     df["flg_Graded_F66_Ten"] = (df["クラスLv"] >= 5) & (df["F指数"] >= 66) & (df["騎手区分"] == "テン乗り")
     df["flg_TrackChange"] = df["芝ダート変わり"].isin(["芝→ダ", "ダ→芝"])
 
-    # 特選30厩舎
     df["特選厩舎メモ"] = df["調教師"].map(lambda t: SPECIAL_TRAINERS.get(t, ""))
     df["flg_SpecialTrainer"] = df["特選厩舎メモ"] != ""
 
-    # 動的スコア & 根拠タグ（辞書ベースで安全処理）
     scores, tags_list, tiers = [], [], []
     for row in df.to_dict("records"):
         sc = 0
@@ -499,13 +572,13 @@ def analyze_dataframe(raw_df: pd.DataFrame) -> pd.DataFrame:
             sc += 8
 
         if sc >= 75:
-            tier = "🔥 S狙い目（軸候補）"
+            tier = "🔥 S狙い目（軸）"
         elif sc >= 45:
-            tier = "🎯 A狙い目（本線・特注）"
+            tier = "🎯 A狙い目（本線）"
         elif sc >= 20:
-            tier = "⚪ B抑え（相手）"
+            tier = "⚪ B抑え"
         else:
-            tier = "💤 見送り・低優先"
+            tier = "💤 見送り"
 
         scores.append(sc)
         tags_list.append(tags)
@@ -536,36 +609,36 @@ def judge_race_rating(rdf: pd.DataFrame):
     max_score = int(rdf["動的スコア"].max()) if len(rdf) else 0
 
     if has_f72 or has_f66_strong or (pd.notna(f_gap) and f_gap >= 5.2):
-        rating = "S級（勝負レース）"
+        rating = "S級（勝負）"
     elif max_score >= 60:
-        rating = "A級（狙い目あり）"
+        rating = "A級（狙い目）"
     elif pd.notna(f_gap) and f_gap <= 1.0 and max_score < 45:
-        rating = "C級（大混戦・見送り推奨）"
+        rating = "C級（見送り）"
     else:
-        rating = "B級（標準・抑え）"
+        rating = "B級（標準）"
 
-    mode = "モードA（F≧65 絶対主役）" if (rdf["F指数"] >= 65).any() else "モードB（F<65 期待値軸＋F1〜3補完）"
+    mode = "モードA（F≧65主役）" if (rdf["F指数"] >= 65).any() else "モードB（期待値軸）"
 
     if pd.notna(f_gap) and f_gap >= 5.2:
-        gap_txt = f"👑 能力断層あり（F差 {f_gap:.1f}pt ➔ 頭固定推奨）"
+        gap_txt = f"👑断層あり(F差{f_gap:.1f}pt)"
     elif pd.notna(f_gap) and f_gap <= 1.0:
-        gap_txt = f"⚠️ 大混戦（F差 {f_gap:.1f}pt ➔ 見送り/手広め）"
+        gap_txt = f"⚠️大混戦(F差{f_gap:.1f}pt)"
     elif pd.notna(f_gap):
-        gap_txt = f"標準差（F差 {f_gap:.1f}pt）"
+        gap_txt = f"F差{f_gap:.1f}pt"
     else:
-        gap_txt = "F差算出不可"
+        gap_txt = "F差-"
 
     f_avg = rdf["レースF平均"].iloc[0] if len(rdf) else np.nan
     s_avg = rdf["レースS平均"].iloc[0] if len(rdf) else np.nan
     if pd.notna(f_avg) and pd.notna(s_avg):
         if s_avg < 35 and f_avg >= 45:
-            bal_txt = f"S低水準（S平{s_avg}/F平{f_avg}）➔ F上位重視"
+            bal_txt = f"S低(S{s_avg}/F{f_avg})➔F重視"
         elif f_avg < 45 and s_avg >= 40:
-            bal_txt = f"F低水準（S平{s_avg}/F平{f_avg}）➔ S上位重視"
+            bal_txt = f"F低(S{s_avg}/F{f_avg})➔S重視"
         elif f_avg >= 55 and s_avg >= 45:
-            bal_txt = f"両指数高水準（S平{s_avg}/F平{f_avg}）➔ 両上位軸"
+            bal_txt = f"両高(S{s_avg}/F{f_avg})➔両上位"
         else:
-            bal_txt = f"標準バランス（S平{s_avg}/F平{f_avg}）"
+            bal_txt = f"標準(S{s_avg}/F{f_avg})"
     else:
         bal_txt = "-"
 
@@ -595,10 +668,17 @@ def style_rank_cell(val):
 
 
 # =========================================================
-# 5. メインUI（GitHub自動読み込み ＋ 手動アップロード併用）
+# 5. メインUI（コンパクトヘッダー ＋ GitHub自動読込）
 # =========================================================
-st.title("🏇 競馬予想スキル12.4｜新46列アナライザー")
-st.caption("指数順: F → S → ARM → TUA → Fup2 → 坂路調 → 坂路血 → 時計血 → コース連 → 血統連 → バランス")
+st.markdown(
+    """
+    <div class="app-header">
+        🏇 競馬12.4｜46列アナライザー
+        <span class="app-sub">F → S → ARM → TUA → Fup2 → 坂路調 → 坂路血 → 時計血 → コース連 → 血統連 → バランス</span>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 
 repo_csvs = find_repo_csv_files()
 
@@ -612,16 +692,16 @@ with st.sidebar:
     else:
         st.caption("リポジトリ内に統合CSVが見つかりません。")
 
-    uploaded = st.file_uploader("手動アップロード（こちらを優先）", type=["csv"])
+    uploaded = st.file_uploader("手動アップロード（優先）", type=["csv"])
 
 csv_bytes = None
 active_source = ""
 if uploaded is not None:
     csv_bytes = uploaded.getvalue()
-    active_source = f"手動アップロード: {uploaded.name}"
+    active_source = f"手動: {uploaded.name}"
 elif selected_repo_path is not None:
     csv_bytes = selected_repo_path.read_bytes()
-    active_source = f"GitHub自動読込: {selected_repo_path.name}"
+    active_source = f"GitHub: {selected_repo_path.name}"
 
 if csv_bytes is None:
     st.info("GitHubに統合CSVを置くか、左側のサイドバーからCSVをアップロードしてください。")
@@ -662,7 +742,7 @@ with st.sidebar:
     }
 
     selected_filter_cols = [col for label, col in f_filters.items() if st.checkbox(label, value=False)]
-    filter_mode = st.radio("複数チェック時の条件", ["いずれかに該当（OR）", "すべてに該当（AND）"], horizontal=True)
+    filter_mode = st.radio("複数チェック時の条件", ["いずれか（OR）", "すべて（AND）"], horizontal=True)
 
 filtered_all = df.copy()
 if only_targets:
@@ -673,32 +753,55 @@ if selected_filter_cols:
     filtered_all = filtered_all[mask]
 
 # =========================================================
-# 7. タブ切り替え：レース別分析 / 全レース狙い目一覧 / ハイブリッド馬券パック
+# 7. タブ切り替え：レース別分析 / 全レース横断 / 馬券パック
 # =========================================================
-tab_race, tab_all, tab_pack = st.tabs(["📊 レース別分析・出走馬カルテ", "🎯 全レース狙い目横断一覧", "🎫 ハイブリッド馬券パック"])
+tab_race, tab_all, tab_pack = st.tabs(["📊 レース別", "🎯 全R狙い目", "🎫 馬券パック"])
 
 with tab_race:
-    race_list = sorted(df["場所R"].dropna().unique().tolist(), key=extract_race_sort_key)
-    selected_race = st.selectbox("対象レースを選択", race_list, index=0)
+    # 開催場ごとのレース一覧を作成（スマホで全レース1タップ選択）
+    all_races = sorted(df["場所R"].dropna().unique().tolist(), key=extract_race_sort_key)
+    venues = []
+    for r_name in all_races:
+        v = re.sub(r"\d+", "", r_name)
+        if v not in venues:
+            venues.append(v)
+
+    if len(venues) > 1:
+        selected_venue = mobile_chip_selector("開催場", venues, "sel_venue")
+        venue_races = [r for r in all_races if re.sub(r"\d+", "", r) == selected_venue]
+    else:
+        venue_races = all_races
+
+    selected_race = mobile_chip_selector("対象レース", venue_races, "sel_race")
 
     rdf = df[df["場所R"] == selected_race].sort_values("馬番").copy()
     rating, mode, gap_txt, bal_txt = judge_race_rating(rdf)
+    target_cnt = int((rdf["動的スコア"] >= 45).sum())
 
-    st.subheader(f"{selected_race}｜{rdf['レースクラス'].iloc[0]}｜{rdf['距離'].iloc[0]}（{rdf['日付'].iloc[0]}）")
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("レース評価", rating)
-    c2.metric("馬券モード", "モードA" if "モードA" in mode else "モードB")
-    c3.metric("F指数断層", f"{rdf['F断層'].iloc[0]:.1f} pt" if pd.notna(rdf["F断層"].iloc[0]) else "-")
-    c4.metric("狙い目頭数(S/A)", f"{int((rdf['動的スコア'] >= 45).sum())} 頭 / {len(rdf)} 頭")
-    st.caption(f"📌 {mode} ｜ {gap_txt} ｜ {bal_txt}")
+    # スマホでも縦に場所を取らないコンパクトサマリー
+    st.markdown(
+        f"""
+        <div class="race-summary">
+            <div class="race-summary-title">{selected_race}｜{rdf['レースクラス'].iloc[0]}｜{rdf['距離'].iloc[0]}（{rdf['日付'].iloc[0]}）</div>
+            <div class="race-kpi-row">
+                <span class="race-kpi-item">評価: <b>{rating}</b></span>
+                <span class="race-kpi-item"><b>{mode}</b></span>
+                <span class="race-kpi-item">{gap_txt}</span>
+                <span class="race-kpi-item">狙い目: <b>{target_cnt}/{len(rdf)}頭</b></span>
+                <span class="race-kpi-item">{bal_txt}</span>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
-    sort_opt = st.radio("並び順", ["動的スコア順（狙い目上位）", "馬番順"], horizontal=True)
-    card_df = rdf.sort_values(["動的スコア", "F指数"], ascending=[False, False]) if sort_opt.startswith("動的") else rdf
+    sort_opt = st.radio("並び順", ["スコア順", "馬番順"], horizontal=True, label_visibility="collapsed")
+    card_df = rdf.sort_values(["動的スコア", "F指数"], ascending=[False, False]) if sort_opt == "スコア順" else rdf
 
     if selected_filter_cols or only_targets:
         valid_umaban = set(filtered_all[filtered_all["場所R"] == selected_race]["馬番"].tolist())
         card_df = card_df[card_df["馬番"].isin(valid_umaban)]
-        st.caption(f"※サイドバーフィルタ適用中（表示: {len(card_df)}頭）")
+        st.caption(f"※フィルタ適用中（表示: {len(card_df)}頭）")
 
     for row in card_df.to_dict("records"):
         card_cls = "horse-card"
@@ -718,49 +821,49 @@ with tab_race:
         st.markdown(
             f"""
             <div class="{card_cls}">
-                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap;">
-                    <div style="font-size:1.05rem; font-weight:700; color:#111;">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:4px;">
+                    <div style="font-size:0.98rem; font-weight:700; color:#111;">
                         {umaban_txt}番 {row['馬名']}{b_txt}
-                        <span style="font-size:0.88rem; color:#444; font-weight:500;">
-                            （{pop_txt}｜{row['騎手']} [{row['騎手区分']}]｜{row['調教師']}{trainer_note}）
+                        <span style="font-size:0.82rem; color:#444; font-weight:500;">
+                            （{pop_txt}｜{row['騎手']}[{row['騎手区分']}]｜{row['調教師']}{trainer_note}）
                         </span>
                     </div>
-                    <div style="font-weight:700; font-size:0.95rem; color:#111;">
-                        {row['狙い目区分']}（スコア: {row['動的スコア']}）
+                    <div style="font-weight:700; font-size:0.88rem; color:#111;">
+                        {row['狙い目区分']}（{row['動的スコア']}pt）
                     </div>
                 </div>
                 <div style="margin-top:4px;">{badges_html}</div>
-                <div style="margin-top:6px; font-size:0.84rem; color:#222;">
-                    <b>F:</b> {row['F指数']}({fmt_rank(row['F指数順位'])}位/要件{row['F3要件評価']}) ｜
-                    <b>S:</b> {row['S指数']}({fmt_rank(row['S指数順位'])}位) ｜
-                    <b>ARM:</b> {row['ARMS指数']}({fmt_rank(row['ARMS指数順位'])}位) ｜
-                    <b>TUA:</b> {row['TUA指数']}({fmt_rank(row['TUA指数順位'])}位) ｜
-                    <b>Fup2:</b> {row['Fup2指数']}({fmt_rank(row['Fup2指数順位'])}位)
+                <div style="margin-top:5px; font-size:0.81rem; color:#222;">
+                    <b>F:</b>{row['F指数']}({fmt_rank(row['F指数順位'])}位/{row['F3要件評価']}) ｜
+                    <b>S:</b>{row['S指数']}({fmt_rank(row['S指数順位'])}位) ｜
+                    <b>ARM:</b>{row['ARMS指数']}({fmt_rank(row['ARMS指数順位'])}位) ｜
+                    <b>TUA:</b>{row['TUA指数']}({fmt_rank(row['TUA指数順位'])}位) ｜
+                    <b>Fup2:</b>{row['Fup2指数']}({fmt_rank(row['Fup2指数順位'])}位)
                 </div>
-                <div style="margin-top:3px; font-size:0.8rem; color:#444;">
-                    種牡馬: {row['種牡馬']} ｜ 替わり: {row['芝ダート変わり']} ｜ 前走脚質: {row['前走脚質']} ｜ 前走着順: {row['前走着順']} ｜ 間隔: {row['間隔']} ｜ 騎手推移: {row['前走騎手・今走騎手']}
+                <div style="margin-top:3px; font-size:0.77rem; color:#444;">
+                    父:{row['種牡馬']} ｜ {row['芝ダート変わり']} ｜ 脚質:{row['前走脚質']} ｜ 前走:{row['前走着順']} ｜ 間隔:{row['間隔']} ｜ {row['前走騎手・今走騎手']}
                 </div>
             </div>
             """,
             unsafe_allow_html=True,
         )
 
-    st.markdown("#### 📋 全11指数一覧表（F → S → ARM → TUA → Fup2 → 坂路調 → 坂路血 → 時計血 → コース連 → 血統連 → バランス）")
-    table_cols = [
-        "馬番", "馬名", "狙い目区分", "動的スコア", "単勝人気順位", "騎手", "騎手区分",
-        "F指数", "F指数順位", "S指数", "S指数順位", "ARMS指数", "ARMS指数順位",
-        "TUA指数", "TUA指数順位", "Fup2指数", "Fup2指数順位",
-        "坂路調指数", "坂路調順位", "坂路血指数", "坂路血順位",
-        "時計血指数", "時計血順位", "コース連指数", "コース連順位",
-        "血統連指数", "血統連順位", "バランス指数", "バランス順位",
-        "前走着順", "前走脚質", "芝ダート変わり", "印(C,N,Z,M)",
-    ]
-    rank_cols = [c for c in table_cols if c.endswith("順位") and c != "単勝人気順位"]
-    styled = rdf[table_cols].style.map(style_rank_cell, subset=rank_cols)
-    st.dataframe(styled, use_container_width=True, hide_index=True)
+    with st.expander("📋 全11指数一覧表を開く", expanded=False):
+        table_cols = [
+            "馬番", "馬名", "狙い目区分", "動的スコア", "単勝人気順位", "騎手", "騎手区分",
+            "F指数", "F指数順位", "S指数", "S指数順位", "ARMS指数", "ARMS指数順位",
+            "TUA指数", "TUA指数順位", "Fup2指数", "Fup2指数順位",
+            "坂路調指数", "坂路調順位", "坂路血指数", "坂路血順位",
+            "時計血指数", "時計血順位", "コース連指数", "コース連順位",
+            "血統連指数", "血統連順位", "バランス指数", "バランス順位",
+            "前走着順", "前走脚質", "芝ダート変わり", "印(C,N,Z,M)",
+        ]
+        rank_cols = [c for c in table_cols if c.endswith("順位") and c != "単勝人気順位"]
+        styled = rdf[table_cols].style.map(style_rank_cell, subset=rank_cols)
+        st.dataframe(styled, use_container_width=True, hide_index=True)
 
 with tab_all:
-    st.subheader(f"🎯 全レース該当馬一覧（{len(filtered_all)}頭）")
+    st.markdown(f"**🎯 全レース該当馬一覧（{len(filtered_all)}頭）**")
     if len(filtered_all) == 0:
         st.warning("現在のフィルタ条件に該当する馬がいません。サイドバーのチェックを調整してください。")
     else:
@@ -775,7 +878,7 @@ with tab_all:
         st.dataframe(summary_df[show_cols], use_container_width=True, hide_index=True)
 
 with tab_pack:
-    st.subheader(f"🎫 {selected_race} ハイブリッド馬券パック構成")
+    st.markdown(f"**🎫 {selected_race} ハイブリッド馬券パック**")
     rdf_sorted = rdf.sort_values(["動的スコア", "F指数"], ascending=[False, False])
     st.info(f"**{rating}** ｜ **{mode}** ｜ {gap_txt}")
 
@@ -805,18 +908,18 @@ with tab_pack:
 
     p1, p2, p3 = st.columns(3)
     with p1:
-        st.markdown("### ◎ 1列目（本命軸）")
+        st.markdown("#### ◎ 1列目（本命軸）")
         for r in axis.to_dict("records"):
-            st.success(f"**{fmt_rank(r['馬番'])}番 {r['馬名']}**（スコア{r['動的スコア']} / F:{r['F指数']}）")
+            st.success(f"**{fmt_rank(r['馬番'])}番 {r['馬名']}**（{r['動的スコア']}pt / F:{r['F指数']}）")
     with p2:
-        st.markdown("### ○▲ 2列目（本線相手）")
+        st.markdown("#### ○▲ 2列目（本線相手）")
         if len(col2_pick) == 0:
             st.write("該当なし")
         for r in col2_pick.to_dict("records"):
-            st.info(f"**{fmt_rank(r['馬番'])}番 {r['馬名']}**（スコア{r['動的スコア']} / F{fmt_rank(r['F指数順位'])}位）")
+            st.info(f"**{fmt_rank(r['馬番'])}番 {r['馬名']}**（{r['動的スコア']}pt / F{fmt_rank(r['F指数順位'])}位）")
     with p3:
-        st.markdown("### △☆ 3列目（ヒモ穴・押さえ）")
+        st.markdown("#### △☆ 3列目（ヒモ穴・押さえ）")
         if len(col3_pick) == 0:
             st.write("該当なし")
         for r in col3_pick.to_dict("records"):
-            st.write(f"・**{fmt_rank(r['馬番'])}番 {r['馬名']}**（スコア{r['動的スコア']} / コ{fmt_rank(r['コース連順位'])}・血{fmt_rank(r['血統連順位'])}）")
+            st.write(f"・**{fmt_rank(r['馬番'])}番 {r['馬名']}**（{r['動的スコア']}pt / コ{fmt_rank(r['コース連順位'])}・血{fmt_rank(r['血統連順位'])}）")
