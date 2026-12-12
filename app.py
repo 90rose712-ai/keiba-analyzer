@@ -12,7 +12,7 @@ import streamlit as st
 # 1. ページ設定 & スマホ徹底最適化CSS
 # =========================================================
 st.set_page_config(
-    page_title="競馬12.4 V2｜46列＆調教完全統合アナライザー",
+    page_title="競馬12.4 V2.2｜46列＆調教・ARMS/TUA最適化アナライザー",
     page_icon="🏇",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -199,7 +199,7 @@ div[data-baseweb="popover"] ul {
 MARK_SPECS = {
     "N": ("🔥印N(なごり)", 55, "golden", "印N(なごり)"),
     "C": ("✨印C(ウッド)", 40, "golden", "印C(複回131%)"),
-    "F": ("💎印F(ARMS×FUP)", 35, "golden", "印F(ARMS×FUP)"),
+    "F": ("💎印F(ARMS×FUP)", 40, "golden", "印F(ARMS×FUP)"),
     "Y": ("🏠印Y(吉岡厩舎)", 35, "golden", "印Y(吉岡厩舎)"),
     "D": ("🏜️印D(ダートで食う)", 35, "value", "印D(ダートで食う)"),
     "M": ("💣印M(穴)", 30, "value", "印M(穴)"),
@@ -263,7 +263,6 @@ def norm_text(val) -> str:
 
 
 def norm_horse_name(val) -> str:
-    """馬名照合キー（先頭の$,*等の記号や空白を除去）"""
     s = norm_text(val)
     s = re.sub(r"^[\$\*★☆●○◎▲△◆◇]+", "", s)
     s = re.sub(r"\s+", "", s)
@@ -382,7 +381,7 @@ def load_csv_auto(file_bytes: bytes) -> pd.DataFrame:
 def find_repo_csv_files():
     base_dir = Path(__file__).resolve().parent
     all_csvs = [p for p in base_dir.glob("*.csv") if p.is_file()]
-    merged_csvs = [p for p in all_csvs if "統合" in p.name]
+    merged_csvs = [p for p in all_csvs if "統合" in p.name and "全期間" not in p.name]
     hanro_csvs = [p for p in all_csvs if "坂路" in p.name and "統合" not in p.name]
     wood_csvs = [p for p in all_csvs if "ウッド" in p.name and "統合" not in p.name]
     for lst in (merged_csvs, hanro_csvs, wood_csvs):
@@ -444,10 +443,6 @@ def mobile_chip_selector(label: str, options: list, state_key: str):
 # 4. 調教データ解析エンジン（要件①〜⑥）
 # =========================================================
 def classify_sakaro_lap(t4, l4, l3, l2, l1):
-    """
-    坂路調教ラップ6大区分判定（坂路専用）
-    実質負荷基準: 4F全体 <= 56.0秒
-    """
     if pd.isna(t4) or pd.isna(l2) or pd.isna(l1):
         return ("", False)
     if t4 > 56.0:
@@ -476,14 +471,9 @@ def classify_sakaro_lap(t4, l4, l3, l2, l1):
 
 @st.cache_data(show_spinner=False)
 def parse_training_data(hanro_bytes: bytes, wood_bytes: bytes, race_date_str: str):
-    """
-    出馬表_坂路.csv / 出馬表_ウッド.csv を解析し、馬名キーごとの調教特徴量辞書を返す。
-    """
     train_map = {}
     meta = {"has_hanro": False, "has_wood": False, "has_prev_weekend": False, "prev_day_str": ""}
 
-    # 開催日から「前日」「1週前の土日レンジ（開催日の6〜8日前）」を計算
-    race_dt = None
     prev_day_str = ""
     prev_wknd_dates = set()
     if race_date_str and len(race_date_str) == 8:
@@ -491,10 +481,9 @@ def parse_training_data(hanro_bytes: bytes, wood_bytes: bytes, race_date_str: st
             race_dt = datetime.strptime(race_date_str, "%Y%m%d")
             prev_day_str = (race_dt - timedelta(days=1)).strftime("%Y%m%d")
             meta["prev_day_str"] = prev_day_str
-            # 1週前の土日（開催日の5〜9日前で土日になっている日）
             for delta in range(5, 10):
                 d_cand = race_dt - timedelta(days=delta)
-                if d_cand.weekday() in (5, 6):  # 5=土, 6=日
+                if d_cand.weekday() in (5, 6):
                     prev_wknd_dates.add(d_cand.strftime("%Y%m%d"))
         except Exception:
             pass
@@ -528,7 +517,6 @@ def parse_training_data(hanro_bytes: bytes, wood_bytes: bytes, race_date_str: st
             }
         return train_map[key]
 
-    # --- 1. 坂路CSV解析 ---
     if hanro_bytes:
         try:
             hdf = load_csv_auto(hanro_bytes)
@@ -547,7 +535,6 @@ def parse_training_data(hanro_bytes: bytes, wood_bytes: bytes, race_date_str: st
             if prev_wknd_dates and hdf["年月日_str"].isin(prev_wknd_dates).any():
                 meta["has_prev_weekend"] = True
 
-            # 全レコードを走査して「前週土日坂路最速」「前日調教」を収集
             for r in hdf.to_dict("records"):
                 key = r["馬名_key"]
                 if not key:
@@ -560,13 +547,11 @@ def parse_training_data(hanro_bytes: bytes, wood_bytes: bytes, race_date_str: st
                     ent["hanro_prevday"] = True
                     ent["flg_prevday"] = True
 
-                # 前週土日（1週前の土・日）の坂路タイム
                 if ymd in prev_wknd_dates and pd.notna(t4):
                     if pd.isna(ent["hanro_wknd_best"]) or t4 < ent["hanro_wknd_best"]:
                         ent["hanro_wknd_best"] = float(t4)
                         ent["hanro_wknd_date"] = ymd
 
-            # 複数調教は4F全体タイム（Time1）が最も速いものを採用（同タイムはLap1最速）
             h_valid = hdf[(hdf["馬名_key"] != "") & (hdf["Time1"].notna())].copy()
             if len(h_valid) > 0:
                 h_fastest = (
@@ -590,7 +575,6 @@ def parse_training_data(hanro_bytes: bytes, wood_bytes: bytes, race_date_str: st
         except Exception as e:
             st.sidebar.warning(f"坂路CSV解析エラー: {e}")
 
-    # --- 2. ウッドCSV解析 ---
     if wood_bytes:
         try:
             wdf = load_csv_auto(wood_bytes)
@@ -606,7 +590,6 @@ def parse_training_data(hanro_bytes: bytes, wood_bytes: bytes, race_date_str: st
             wdf["曜日_str"] = wdf["曜日"].apply(norm_text) if "曜日" in wdf.columns else ""
             wdf["場所_str"] = wdf["場所"].apply(norm_text) if "場所" in wdf.columns else ""
 
-            # 全レコード走査：「水・木ウッド5F最速」「前日調教」
             for r in wdf.to_dict("records"):
                 key = r["馬名_key"]
                 if not key:
@@ -620,15 +603,12 @@ def parse_training_data(hanro_bytes: bytes, wood_bytes: bytes, race_date_str: st
                     ent["wood_prevday"] = True
                     ent["flg_prevday"] = True
 
-                # 水・木曜のウッド5F（レース週）
                 if wday in ("水", "木") and pd.notna(t5):
-                    # 開催日より前（かつ前週土日より後）
                     if (not race_date_str) or (ymd < race_date_str):
                         if pd.isna(ent["wood_wedthu_5f"]) or t5 < ent["wood_wedthu_5f"]:
                             ent["wood_wedthu_5f"] = float(t5)
                             ent["wood_wedthu_date"] = ymd
 
-            # 複数ウッドは5F計測ありを優先し、5F最速（なければ4F最速）を採用
             w_valid = wdf[(wdf["馬名_key"] != "") & (wdf["5F"].notna() | wdf["4F"].notna())].copy()
             if len(w_valid) > 0:
                 w_valid["_has5f"] = w_valid["5F"].notna().astype(int)
@@ -649,7 +629,6 @@ def parse_training_data(hanro_bytes: bytes, wood_bytes: bytes, race_date_str: st
         except Exception as e:
             st.sidebar.warning(f"ウッドCSV解析エラー: {e}")
 
-    # --- 3. 要件④ 調教C判定（前週土日坂路 <= 60.0秒 かつ その後の水・木ウッド5F <= 70.0秒）---
     for key, ent in train_map.items():
         if (
             pd.notna(ent["hanro_wknd_best"])
@@ -664,7 +643,6 @@ def parse_training_data(hanro_bytes: bytes, wood_bytes: bytes, race_date_str: st
 
 
 def match_trainer_training_rule(row: dict) -> list:
-    """要件⑤ カスタム指示の狙い目調教師 × 調教データ合致判定"""
     tr = row["調教師"]
     if not tr:
         return []
@@ -798,7 +776,7 @@ def match_trainer_training_rule(row: dict) -> list:
 
 
 # =========================================================
-# 5. 全46列データ解析 & 修正案V2スコアリング + 調教統合エンジン
+# 5. 全46列データ解析 & V2.2 スコアリング（ARMS/TUA最適化＋調教統合）
 # =========================================================
 @st.cache_data(show_spinner=False)
 def analyze_dataframe(raw_df: pd.DataFrame, train_map: dict) -> pd.DataFrame:
@@ -994,8 +972,19 @@ def analyze_dataframe(raw_df: pd.DataFrame, train_map: dict) -> pd.DataFrame:
     df["flg_F1_Course1"] = (df["F指数順位"] == 1) & (df["コース連順位"] == 1)
     df["flg_F1_Blood"] = (df["F指数順位"] == 1) & (df["血統連順位"] <= 3)
     df["flg_F70_Blood"] = (df["F指数"] >= 70) & (df["血統連順位"] <= 3)
+
+    # TUA・ARMS最適化フラグ（全期間61,820頭検証ベース）
     df["flg_Dirt_TUA1_F3"] = (df["トラック"] == "ダ") & (df["TUA指数順位"] == 1) & (df["F指数順位"] <= 3)
+    df["flg_Shiba_TUA1_F3"] = (df["トラック"] == "芝") & (df["TUA指数順位"] == 1) & (df["F指数順位"] <= 3)
     df["flg_Dirt_F1_TUA3"] = (df["トラック"] == "ダ") & (df["F指数順位"] == 1) & (df["TUA指数順位"] <= 3)
+    df["flg_TUA190_Top3"] = (df["TUA指数"] >= 190) & (df["TUA指数順位"] <= 3)
+    df["flg_TUA210_Top3"] = (df["TUA指数"] >= 210) & (df["TUA指数順位"] <= 3)
+    df["flg_ARMS120"] = (~df["クラス区分"].isin(["新馬", "障害"])) & (df["ARMS指数"] >= 120)
+    df["flg_ARMS120_TUA190"] = df["flg_ARMS120"] & (df["TUA指数"] >= 190)
+    df["flg_ARM1_TUA1"] = (df["ARMS指数順位"] == 1) & (df["TUA指数順位"] == 1)
+    df["flg_ARM3_TUA3"] = (df["ARMS指数順位"] <= 3) & (df["TUA指数順位"] <= 3)
+    df["flg_ARM3_TUA3_F3"] = df["flg_ARM3_TUA3"] & (df["F指数順位"] <= 3)
+
     df["flg_Course1_S3"] = (df["コース連順位"] == 1) & (df["S指数順位"] <= 3)
     df["flg_Shiba_S3_Fup3"] = (df["トラック"] == "芝") & (df["S指数順位"] <= 3) & (df["Fup2指数順位"] <= 3)
     df["flg_3Idx_FCB"] = (df["F指数順位"] <= 3) & (df["コース連順位"] <= 3) & (df["血統連順位"] <= 3)
@@ -1003,8 +992,6 @@ def analyze_dataframe(raw_df: pd.DataFrame, train_map: dict) -> pd.DataFrame:
 
     df["flg_Dirt_GoldLead"] = (df["トラック"] == "ダ") & (df["S指数順位"] == 1) & (df["推定枠"] >= 6) & (df["前馬体重_num"] >= 480)
     df["flg_ARM1_Fup67"] = (df["ARMS指数順位"] == 1) & (df["Fup2指数"].isin([6, 7]))
-    df["flg_TUA190_Dirt"] = (df["トラック"] == "ダ") & (df["TUA指数"] >= 190) & (df["TUA指数順位"] <= 3) & (df["S指数順位"] <= 8)
-    df["flg_ARMS120"] = (~df["クラス区分"].isin(["新馬", "障害"])) & (df["ARMS指数"] >= 120)
 
     df["flg_Mark_Any"] = df["印リスト"].apply(lambda lst: any(m in TARGET_MARK_SET for m in lst))
     df["flg_Mark_Strong"] = df["印リスト"].apply(lambda lst: any(m in STRONG_MARK_SET for m in lst))
@@ -1047,7 +1034,7 @@ def analyze_dataframe(raw_df: pd.DataFrame, train_map: dict) -> pd.DataFrame:
     df["特選厩舎メモ"] = df["調教師"].map(lambda t: SPECIAL_TRAINERS.get(t, ""))
     df["flg_SpecialTrainer"] = df["特選厩舎メモ"] != ""
 
-    # ステップ1：修正案V2 動的スコア算出（調教・厩舎合致・調前日・調教C統合）
+    # ステップ1：V2.2 動的スコア算出（ARMS・TUA重複＆芝TUA最適化＋調教統合）
     scores, tags_list, tiers, trainer_match_list = [], [], [], []
     for row in df.to_dict("records"):
         sc = 0
@@ -1087,12 +1074,43 @@ def analyze_dataframe(raw_df: pd.DataFrame, train_map: dict) -> pd.DataFrame:
             sc += 30
             tags.append(("🎯F1×血統連", "value"))
 
+        # --- ARMS & TUA 最適化ブロック（全61,820頭検証反映） ---
         if row["flg_Dirt_F1_TUA3"]:
             sc += 50
             tags.append(("🚀ダF1×TUA3", "golden"))
         elif row["flg_Dirt_TUA1_F3"]:
-            sc += 30
+            sc += 20
             tags.append(("🚀ダTUA1×F3", "value"))
+
+        if row["flg_Shiba_TUA1_F3"]:
+            sc += 25
+            tags.append(("🌿芝TUA1×F3", "value"))
+
+        if row["flg_TUA210_Top3"]:
+            sc += 30
+            tags.append(("🔥TUA210超×3位内", "golden"))
+        elif row["flg_TUA190_Top3"]:
+            sc += 20
+            tags.append(("⚡TUA190超×3位内", "value"))
+
+        if row["flg_ARMS120"]:
+            sc += 25
+            tags.append(("💰ARMS120+", "value"))
+            if row["flg_ARMS120_TUA190"]:
+                sc += 30
+                tags.append(("💎ARMS120×TUA190(単回99%)", "golden"))
+
+        if row["flg_ARM1_TUA1"]:
+            sc += 20
+            tags.append(("👑ARMS1×TUA1", "golden"))
+        elif row["flg_ARM3_TUA3"]:
+            sc += 15
+            tags.append(("🎯ARMS×TUA3位内", "value"))
+
+        if row["flg_ARM3_TUA3_F3"]:
+            sc += 15
+            tags.append(("🏆3指数(F/ARM/TUA)3位内", "golden"))
+        # -----------------------------------------------------
 
         if row["flg_Course1_S3"]:
             sc += 15
@@ -1128,12 +1146,6 @@ def analyze_dataframe(raw_df: pd.DataFrame, train_map: dict) -> pd.DataFrame:
         if row["flg_ARM1_Fup67"]:
             sc += 50
             tags.append(("✨ARM1×Fup6-7", "golden"))
-        if row["flg_TUA190_Dirt"]:
-            sc += 20
-            tags.append(("ダTUA190超", "value"))
-        if row["flg_ARMS120"]:
-            sc += 25
-            tags.append(("💰ARMS120+", "value"))
 
         # 印（C, N, Z, M, F, Y, D + 任意）
         for m_ch in row["印リスト"]:
@@ -1145,7 +1157,7 @@ def analyze_dataframe(raw_df: pd.DataFrame, train_map: dict) -> pd.DataFrame:
                 sc += 10
                 tags.append((f"印{m_ch}", "warn"))
 
-        # --- 調教バッジ＆加点（要件①〜⑥）---
+        # 調教バッジ＆加点
         lap = row["坂路ラップ型"]
         if lap == "A3":
             sc += 20
@@ -1201,6 +1213,7 @@ def analyze_dataframe(raw_df: pd.DataFrame, train_map: dict) -> pd.DataFrame:
         if row["flg_TrackChange"] and sc >= 25:
             tags.append((f"替:{row['芝ダート変わり']}", "warn"))
 
+        # 各主要指数の順位基礎点（2〜3位にも+5pt付与）
         if row["F指数順位"] == 1:
             sc += 15
         elif row["F指数順位"] in (2, 3):
@@ -1209,16 +1222,20 @@ def analyze_dataframe(raw_df: pd.DataFrame, train_map: dict) -> pd.DataFrame:
             sc += 8
         if row["ARMS指数順位"] == 1:
             sc += 15
+        elif row["ARMS指数順位"] in (2, 3):
+            sc += 5
         if row["TUA指数順位"] == 1:
             sc += 15
+        elif row["TUA指数順位"] in (2, 3):
+            sc += 5
         if row["Fup2指数順位"] == 1:
             sc += 15
 
-        if sc >= 75:
+        if sc >= 85:
             tier = "🔥 S狙い目（軸）"
-        elif sc >= 45:
+        elif sc >= 50:
             tier = "🎯 A狙い目（本線）"
-        elif sc >= 20:
+        elif sc >= 25:
             tier = "⚪ B抑え"
         else:
             tier = "💤 見送り"
@@ -1250,8 +1267,8 @@ def analyze_dataframe(raw_df: pd.DataFrame, train_map: dict) -> pd.DataFrame:
             is_rest12 = pd.notna(row["間隔_num"]) and row["間隔_num"] >= 12
             is_shiba = row["トラック"] == "芝"
 
-            if row["動的スコア"] >= 20 and is_nige:
-                h_pats.append("スコア20+×前走逃(単回178%)")
+            if row["動的スコア"] >= 25 and is_nige:
+                h_pats.append("スコア25+×前走逃(単回178%)")
                 f_nige = True
             if row["flg_ARMS120"] and is_nige_sen:
                 h_pats.append("ARMS120+×前走逃先(単回168%)")
@@ -1264,6 +1281,9 @@ def analyze_dataframe(raw_df: pd.DataFrame, train_map: dict) -> pd.DataFrame:
                 f_arms = True
             if row["flg_ARMS120"] and (not row["flg_TrackChange"]):
                 h_pats.append("ARMS120+×芝ダ継続(単回135%)")
+                f_arms = True
+            if row["flg_ARM3_TUA3"]:
+                h_pats.append("ARMS1-3位×TUA1-3位(穴妙味)")
                 f_arms = True
             if is_big_short and is_shiba:
                 h_pats.append("大幅短縮-400×芝(単回126%)")
@@ -1315,6 +1335,7 @@ def judge_race_rating(rdf: pd.DataFrame):
         (
             rdf["flg_Mark_N"]
             | rdf["flg_FUP2_Keizoku_Pop1"]
+            | rdf["flg_ARMS120_TUA190"]
             | (
                 (rdf["F指数"] >= 66)
                 & (
@@ -1323,6 +1344,7 @@ def judge_race_rating(rdf: pd.DataFrame):
                     | rdf["flg_F1_Course"]
                     | rdf["flg_Dirt_F1_TUA3"]
                     | rdf["flg_FUP2_Keizoku"]
+                    | rdf["flg_ARM3_TUA3"]
                 )
             )
         ).any()
@@ -1331,9 +1353,9 @@ def judge_race_rating(rdf: pd.DataFrame):
 
     if has_f72 or has_strong_axis or (pd.notna(f_gap) and f_gap >= 5.2):
         rating = "S級（勝負）"
-    elif max_score >= 60:
+    elif max_score >= 65:
         rating = "A級（狙い目）"
-    elif pd.notna(f_gap) and f_gap <= 1.0 and max_score < 45:
+    elif pd.notna(f_gap) and f_gap <= 1.0 and max_score < 50:
         rating = "C級（見送り）"
     else:
         rating = "B級（標準）"
@@ -1381,15 +1403,14 @@ def render_badges_html(tags) -> str:
 
 
 def build_horse_card_html(row: dict) -> str:
-    """インデント・空行を一切含めずに安全な1行HTMLを生成"""
     card_cls = "horse-card"
     if row["flg_GoldHole"]:
         card_cls += " horse-card-bomb"
-    elif row["動的スコア"] >= 75:
+    elif row["動的スコア"] >= 85:
         card_cls += " horse-card-top"
-    elif row["動的スコア"] >= 45:
+    elif row["動的スコア"] >= 50:
         card_cls += " horse-card-hole"
-    elif row["動的スコア"] < 20:
+    elif row["動的スコア"] < 25:
         card_cls += " horse-card-low"
 
     umaban_txt = fmt_rank(row["馬番"])
@@ -1453,7 +1474,7 @@ def style_rank_cell(val):
 # 6. メインUI（コンパクトヘッダー ＋ GitHub自動読込）
 # =========================================================
 st.markdown(
-    '<div class="app-header">🏇 競馬12.4 V2｜46列＆調教完全統合アナライザー'
+    '<div class="app-header">🏇 競馬12.4 V2.2｜46列＆調教・ARMS/TUA最適化'
     '<span class="app-sub">F → S → ARM → TUA → Fup2 → 坂路調 → 坂路血 → 時計血 → コース連 → 血統連 → バランス ＋ 坂路/ウッド実タイム</span>'
     '</div>',
     unsafe_allow_html=True,
@@ -1477,7 +1498,6 @@ with st.sidebar:
     up_hanro = st.file_uploader("出馬表_坂路.csv（任意・上書き用）", type=["csv"])
     up_wood = st.file_uploader("出馬表_ウッド.csv（任意・上書き用）", type=["csv"])
 
-# 統合CSVの決定
 csv_bytes = None
 active_source = ""
 if uploaded is not None:
@@ -1491,7 +1511,6 @@ if csv_bytes is None:
     st.info("GitHubに統合CSVを置くか、左側のサイドバーからCSVをアップロードしてください。")
     st.stop()
 
-# 調教CSVの決定
 hanro_bytes = up_hanro.getvalue() if up_hanro is not None else (repo_hanro[0].read_bytes() if repo_hanro else b"")
 hanro_src = f"手動:{up_hanro.name}" if up_hanro is not None else (f"GitHub:{repo_hanro[0].name}" if repo_hanro else "なし")
 
@@ -1500,7 +1519,6 @@ wood_src = f"手動:{up_wood.name}" if up_wood is not None else (f"GitHub:{repo_
 
 try:
     raw_df = load_csv_auto(csv_bytes)
-    # 日付列から対象開催日を決定（複数日CSVなら最新日）
     date_series = raw_df["日付"].apply(parse_ymd) if "日付" in raw_df.columns else pd.Series([""])
     all_dates = sorted([d for d in date_series.unique().tolist() if d], reverse=True)
     selected_date = all_dates[0] if all_dates else ""
@@ -1520,9 +1538,22 @@ except Exception as e:
     st.stop()
 
 # =========================================================
-# 7. サイドバー：チェックBOXフィルタ（調教 ＋ 穴馬 ＋ 本線）
+# 7. サイドバー：チェックBOXフィルタ（ARMS/TUA ＋ 調教 ＋ 穴馬 ＋ 本線）
 # =========================================================
 with st.sidebar:
+    st.divider()
+    st.header("💎 ARMS・TUA 最適化フィルタ")
+    at_filters = {
+        "💎 ARMS120+ × TUA190+（単回99.0%）": "flg_ARMS120_TUA190",
+        "👑 ARMS 1位 × TUA 1位（ダブル1位）": "flg_ARM1_TUA1",
+        "🏆 3指数（F・ARMS・TUA）すべて3位内": "flg_ARM3_TUA3_F3",
+        "🎯 ARMS 1〜3位 × TUA 1〜3位": "flg_ARM3_TUA3",
+        "🔥 TUA 210以上 × 3位内（勝率15.5%）": "flg_TUA210_Top3",
+        "⚡ TUA 190以上 × 3位内（芝・ダ共通）": "flg_TUA190_Top3",
+        "💰 ARMS 120以上（新馬・障害除）": "flg_ARMS120",
+    }
+    selected_filter_cols = [col for label, col in at_filters.items() if st.checkbox(label, value=False)]
+
     st.divider()
     st.header("🐎 調教クイックフィルタ")
     train_filters = {
@@ -1535,14 +1566,14 @@ with st.sidebar:
         "🎯 狙い目調教師の調教条件に合致": "flg_厩舎調教合致",
         "📅 開催前日調教あり（調前日）": "flg_調前日",
     }
-    selected_filter_cols = [col for label, col in train_filters.items() if st.checkbox(label, value=False)]
+    selected_filter_cols += [col for label, col in train_filters.items() if st.checkbox(label, value=False)]
 
     st.divider()
     st.header("🌋 穴馬クイックフィルタ（9人気以下）")
     hole_filters = {
-        "🌋 黄金穴馬すべて（30倍相当・10パターン）": "flg_GoldHole",
-        "💰 穴×ARMS120+（逃先/テン乗り/芝ダ継続）": "flg_Hole_ARMS",
-        "🏃 穴×前走逃げ（スコア20+/Fup上位/芝）": "flg_Hole_Nige",
+        "🌋 黄金穴馬すべて（30倍相当・11パターン）": "flg_GoldHole",
+        "💰 穴×ARMS120+ / ARMS・TUA3位内": "flg_Hole_ARMS",
+        "🏃 穴×前走逃げ（スコア25+/Fup上位/芝）": "flg_Hole_Nige",
         "✂️ 穴×距離短縮（休み12週+/大幅短縮芝）": "flg_Hole_Short",
         "🌿 穴×Fup2 1位×芝": "flg_Hole_Fup",
         "📌 穴×印（N/C/M/Z/F/Y/D）": "flg_Hole_Mark",
@@ -1551,7 +1582,7 @@ with st.sidebar:
 
     st.divider()
     st.header("🔍 本線・狙い目クイックフィルタ")
-    only_targets = st.checkbox("🔥 狙い目（S/A区分）のみ表示", value=False)
+    only_targets = st.checkbox("🔥 狙い目（S/A区分・50pt以上）のみ表示", value=False)
 
     f_filters = {
         "📌 印すべて（N/C/M/Z/F/Y/D）": "flg_Mark_Any",
@@ -1559,14 +1590,13 @@ with st.sidebar:
         "🏠 印 Y（吉岡厩舎狙い目）": "flg_Mark_Y",
         "🏜️ 印 D（ダートで食う）": "flg_Mark_D",
         "🔥 F指数 72以上（鉄板級）": "flg_F72",
-        "💰 ARMS 120以上（新馬・障害除）": "flg_ARMS120",
         "🟣 FINISH-UP2 継続・上級（3勝〜G1/前2-5着）": "flg_FUP2_Keizoku",
         "🟣 FINISH-UP2 テン乗り（未〜3勝/1着・福新小除）": "flg_FUP2_Ten",
         "🏆 ダート黄金先行（S1×6〜8枠×480kg〜）": "flg_Dirt_GoldLead",
         "✨ ARMS1位 × Fup2(6〜7)": "flg_ARM1_Fup67",
         "🌿 芝 × S1〜3 × Fup2 1〜3": "flg_Shiba_S3_Fup3",
         "🚀 ダート F1位 × TUA1〜3位": "flg_Dirt_F1_TUA3",
-        "🚀 ダート TUA1位 × F1〜3位": "flg_Dirt_TUA1_F3",
+        "🌿 芝 TUA1位 × F1〜3位": "flg_Shiba_TUA1_F3",
         "🎯 F1位 × コース連1〜3位": "flg_F1_Course",
         "🎯 F1位 × 血統連1〜3位": "flg_F1_Blood",
         "👑 F1 × S1〜3 × コース連1〜3": "flg_F1_S3_C3",
@@ -1579,7 +1609,7 @@ with st.sidebar:
 
 filtered_all = df.copy()
 if only_targets:
-    filtered_all = filtered_all[filtered_all["動的スコア"] >= 45]
+    filtered_all = filtered_all[filtered_all["動的スコア"] >= 50]
 
 if selected_filter_cols:
     mask = (
@@ -1612,7 +1642,7 @@ with tab_race:
 
     rdf = df[df["場所R"] == selected_race].sort_values("馬番").copy()
     rating, mode, gap_txt, bal_txt = judge_race_rating(rdf)
-    target_cnt = int((rdf["動的スコア"] >= 45).sum())
+    target_cnt = int((rdf["動的スコア"] >= 50).sum())
     hole_cnt = int(rdf["flg_GoldHole"].sum())
     mark_cnt = int(rdf["flg_Mark_Any"].sum())
     acc_cnt = int(rdf["flg_Sakaro_Acc"].sum())
@@ -1680,7 +1710,7 @@ with tab_all:
         show_cols = [
             "場所R", "レースクラス", "距離", "馬番", "馬名", "印_norm", "単勝人気順位",
             "狙い目区分", "動的スコア", "坂路ラップ型", "坂路4F", "ウッド5F", "厩舎調教合致", "flg_調前日",
-            "穴馬情報", "根拠", "F指数", "F指数順位", "ARMS指数", "Fup2指数",
+            "穴馬情報", "根拠", "F指数", "F指数順位", "ARMS指数", "ARMS指数順位", "TUA指数", "TUA指数順位",
         ]
         st.dataframe(
             summary_df[show_cols].rename(columns={"印_norm": "印", "flg_調前日": "調前日"}),
@@ -1689,7 +1719,7 @@ with tab_all:
         )
 
 with tab_pack:
-    st.markdown(f"**🎫 {selected_race} ハイブリッド馬券パック（V2・調教＆黄金穴馬対応）**")
+    st.markdown(f"**🎫 {selected_race} ハイブリッド馬券パック（V2.2・ARMS/TUA最適化＆調教対応）**")
     rdf_sorted = rdf.sort_values(["動的スコア", "F指数"], ascending=[False, False])
     st.info(f"**{rating}** ｜ **{mode}** ｜ {gap_txt} ｜ {bal_txt}")
 
@@ -1699,10 +1729,14 @@ with tab_pack:
     axis = rdf_sorted.head(1)
     used_uma = set(axis["馬番"].tolist())
 
+    # 2列目（本線相手）：ARMS×TUAダブル上位・ARMS120×TUA190を追加
     col2_pool = rdf_sorted[~rdf_sorted["馬番"].isin(used_uma)]
     col2_pick = col2_pool[
-        (col2_pool["動的スコア"] >= 45)
+        (col2_pool["動的スコア"] >= 50)
         | (col2_pool["F指数順位"] <= 3)
+        | col2_pool["flg_ARM1_TUA1"]
+        | col2_pool["flg_ARMS120_TUA190"]
+        | col2_pool["flg_ARM3_TUA3"]
         | col2_pool["flg_Mark_Strong"]
         | col2_pool["flg_調教C"]
         | col2_pool["flg_厩舎調教合致"]
@@ -1713,16 +1747,19 @@ with tab_pack:
     ].head(4)
     used_uma.update(col2_pick["馬番"].tolist())
 
+    # 3列目（ヒモ穴・押さえ）：ARMS1-3位・TUA1-3位を追加して取りこぼしを防止
     col3_pool = rdf_sorted[~rdf_sorted["馬番"].isin(used_uma)]
     col3_holes = col3_pool[col3_pool["flg_GoldHole"]]
     col3_others = col3_pool[
         (~col3_pool["flg_GoldHole"])
         & (
-            col3_pool["flg_Sakaro_Acc"]
+            (col3_pool["ARMS指数順位"] <= 3)
+            | (col3_pool["TUA指数順位"] <= 3)
+            | col3_pool["flg_Sakaro_Acc"]
             | (col3_pool["コース連順位"] <= 3)
             | (col3_pool["血統連順位"] <= 3)
             | (col3_pool["バランス順位"] <= 3)
-            | (col3_pool["動的スコア"] >= 20)
+            | (col3_pool["動的スコア"] >= 25)
         )
     ]
     col3_pick = pd.concat([col3_holes, col3_others], ignore_index=True).head(5)
@@ -1736,7 +1773,7 @@ with tab_pack:
             warn_s = " ⚠️両低割引" if r["flg_SF_BothLow"] else ""
             m_tag = f" [印:{r['印_norm']}]" if r["印_norm"] else ""
             l_tag = f" [{r['坂路ラップ型']}]" if r["坂路ラップ型"] in ("A1", "A2", "A3") else ""
-            st.success(f"**{fmt_rank(r['馬番'])}番 {r['馬名']}{m_tag}{l_tag}**（{r['動的スコア']}pt / F:{fmt_val(r['F指数'])} / {fmt_rank(r['単勝人気順位'])}人気）{warn_s}")
+            st.success(f"**{fmt_rank(r['馬番'])}番 {r['馬名']}{m_tag}{l_tag}**（{r['動的スコア']}pt / F:{fmt_val(r['F指数'])} / ARM{fmt_rank(r['ARMS指数順位'])}・TUA{fmt_rank(r['TUA指数順位'])} / {fmt_rank(r['単勝人気順位'])}人気）{warn_s}")
     with p2:
         st.markdown("#### ○▲ 2列目（本線相手）")
         if len(col2_pick) == 0:
@@ -1744,7 +1781,7 @@ with tab_pack:
         for r in col2_pick.to_dict("records"):
             m_tag = f" [印:{r['印_norm']}]" if r["印_norm"] else ""
             l_tag = f" [{r['坂路ラップ型']}]" if r["坂路ラップ型"] in ("A1", "A2", "A3") else ""
-            st.info(f"**{fmt_rank(r['馬番'])}番 {r['馬名']}{m_tag}{l_tag}**（{r['動的スコア']}pt / F{fmt_rank(r['F指数順位'])}位 / {fmt_rank(r['単勝人気順位'])}人気）")
+            st.info(f"**{fmt_rank(r['馬番'])}番 {r['馬名']}{m_tag}{l_tag}**（{r['動的スコア']}pt / F{fmt_rank(r['F指数順位'])}・ARM{fmt_rank(r['ARMS指数順位'])}・TUA{fmt_rank(r['TUA指数順位'])} / {fmt_rank(r['単勝人気順位'])}人気）")
     with p3:
         st.markdown("#### △☆ 3列目（ヒモ穴・押さえ）")
         if len(col3_pick) == 0:
@@ -1753,7 +1790,7 @@ with tab_pack:
             h_mark = "🌋" if r["flg_GoldHole"] else "・"
             m_tag = f" [印:{r['印_norm']}]" if r["印_norm"] else ""
             l_tag = f" [{r['坂路ラップ型']}]" if r["坂路ラップ型"] in ("A1", "A2", "A3") else ""
-            st.write(f"{h_mark}**{fmt_rank(r['馬番'])}番 {r['馬名']}{m_tag}{l_tag}**（{r['動的スコア']}pt / {fmt_rank(r['単勝人気順位'])}人気）")
+            st.write(f"{h_mark}**{fmt_rank(r['馬番'])}番 {r['馬名']}{m_tag}{l_tag}**（{r['動的スコア']}pt / ARM{fmt_rank(r['ARMS指数順位'])}・TUA{fmt_rank(r['TUA指数順位'])} / {fmt_rank(r['単勝人気順位'])}人気）")
 
     st.divider()
     st.markdown("#### 🌋 単勝30倍相当・黄金穴馬 特注枠（単勝・ワイド・3連ヒモ推奨）")
