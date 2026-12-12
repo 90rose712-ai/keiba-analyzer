@@ -12,7 +12,7 @@ import streamlit as st
 # 1. ページ設定 & スマホ徹底最適化CSS
 # =========================================================
 st.set_page_config(
-    page_title="競馬12.4 V2.2｜46列＆調教・ARMS/TUA最適化アナライザー",
+    page_title="競馬 V2.2｜46列＆調教・ARMS/TUA最適化アナライザー",
     page_icon="🏇",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -27,19 +27,31 @@ st.markdown(
     padding-right: 0.8rem !important;
 }
 .app-header {
-    font-size: 1.02rem;
+    font-size: 1.00rem;
     font-weight: 800;
     margin: 0 0 6px 0;
-    padding: 4px 0;
-    line-height: 1.3;
+    padding: 6px 8px;
+    line-height: 1.35;
+    border-radius: 8px;
+    background: rgba(128, 128, 128, 0.10);
     border-bottom: 1px solid rgba(150, 150, 150, 0.25);
 }
+.app-date-pill {
+    display: inline-block;
+    padding: 1px 8px;
+    margin-left: 4px;
+    border-radius: 6px;
+    background: #ff4b1f;
+    color: #ffffff;
+    font-size: 0.86rem;
+    font-weight: 800;
+}
 .app-sub {
-    font-size: 0.70rem;
-    opacity: 0.78;
-    font-weight: 400;
+    font-size: 0.72rem;
+    opacity: 0.85;
+    font-weight: 500;
     display: block;
-    margin-top: 2px;
+    margin-top: 3px;
 }
 div[data-baseweb="select"] input {
     caret-color: transparent !important;
@@ -287,8 +299,29 @@ def parse_first_int(val):
 
 
 def parse_ymd(val) -> str:
-    s = re.sub(r"[^\d]", "", norm_text(val))
-    return s if len(s) == 8 else ""
+    """20261212 / 2026/12/6 / 2026-12-12 / 1212 など多様な日付表記を正規化"""
+    raw = norm_text(val)
+    if not raw:
+        return ""
+    # スラッシュやハイフン区切り (例: 2026/12/6)
+    m = re.match(r"^(\d{4})[/\-\.](\d{1,2})[/\-\.](\d{1,2})", raw)
+    if m:
+        return f"{int(m.group(1)):04d}{int(m.group(2)):02d}{int(m.group(3)):02d}"
+    digits = re.sub(r"[^\d]", "", raw)
+    if len(digits) == 8:
+        return digits
+    if len(digits) == 4:
+        return digits
+    return digits
+
+
+def format_display_date(ymd_str: str) -> str:
+    s = norm_text(ymd_str)
+    if len(s) == 8 and s.isdigit():
+        return f"{s[:4]}/{s[4:6]}/{s[6:8]}"
+    if len(s) == 4 and s.isdigit():
+        return f"{s[:2]}/{s[2:4]}"
+    return s if s else "日付未設定"
 
 
 def parse_jockey_status(pair_str: str) -> str:
@@ -813,6 +846,8 @@ def analyze_dataframe(raw_df: pd.DataFrame, train_map: dict) -> pd.DataFrame:
     for col in str_cols:
         df[col] = df[col].apply(norm_text)
 
+    df["日付_norm"] = df["日付"].apply(parse_ymd)
+    df["日付表示"] = df["日付_norm"].apply(format_display_date)
     df["馬名_key"] = df["馬名"].apply(norm_horse_name)
     df["印リスト"] = df["印(C,N,Z,M)"].apply(extract_marks)
     df["印_norm"] = df["印リスト"].apply(lambda lst: ",".join(lst))
@@ -841,24 +876,24 @@ def analyze_dataframe(raw_df: pd.DataFrame, train_map: dict) -> pd.DataFrame:
     df["トラック"] = [detect_track(d, ch) for d, ch in zip(df["距離"], df["芝ダート変わり"])]
     df["開催場"] = df["場所R"].apply(lambda s: re.sub(r"\d+", "", s))
 
-    df["頭数"] = df.groupby(["日付", "場所R"])["馬番"].transform("count")
+    df["頭数"] = df.groupby(["日付_norm", "場所R"])["馬番"].transform("count")
     df["推定枠"] = [estimate_waku(u, n) for u, n in zip(df["馬番"], df["頭数"])]
 
-    same_jockey_cnt = df.groupby(["日付", "騎手", "馬番"])["場所R"].transform("count")
+    same_jockey_cnt = df.groupby(["日付_norm", "騎手", "馬番"])["場所R"].transform("count")
     df["同馬番騎手"] = (same_jockey_cnt >= 2) & (df["騎手"] != "")
 
-    race_f_mean = df.groupby(["日付", "場所R"])["F指数"].transform("mean")
+    race_f_mean = df.groupby(["日付_norm", "場所R"])["F指数"].transform("mean")
     df["F平均差"] = (df["F指数"] - race_f_mean).round(2)
 
     def calc_f_gap(series):
         vals = series.dropna().sort_values(ascending=False).values
         return round(float(vals[0] - vals[1]), 2) if len(vals) >= 2 else np.nan
 
-    f_gap_map = df.groupby(["日付", "場所R"])["F指数"].apply(calc_f_gap).to_dict()
-    df["F断層"] = [f_gap_map.get((d, r), np.nan) for d, r in zip(df["日付"], df["場所R"])]
+    f_gap_map = df.groupby(["日付_norm", "場所R"])["F指数"].apply(calc_f_gap).to_dict()
+    df["F断層"] = [f_gap_map.get((d, r), np.nan) for d, r in zip(df["日付_norm"], df["場所R"])]
 
     df["F要件C"] = False
-    for (_, _), idx in df.groupby(["日付", "場所R"]).groups.items():
+    for (_, _), idx in df.groupby(["日付_norm", "場所R"]).groups.items():
         sub = df.loc[idx, "F平均差"].dropna().sort_values(ascending=False)
         if len(sub) > 0:
             top_k = max(1, math.ceil(len(sub) * 0.20))
@@ -872,11 +907,11 @@ def analyze_dataframe(raw_df: pd.DataFrame, train_map: dict) -> pd.DataFrame:
     df["F3要件評価"] = df["F要件数"].map({3: "S", 2: "A", 1: "B", 0: "-"})
 
     # PDF基準表による S・F水準判定
-    s_top3_mean = df[df["S指数順位"] <= 3].groupby(["日付", "場所R"])["S指数"].mean().to_dict()
-    f_top3_mean = df[df["F指数順位"] <= 3].groupby(["日付", "場所R"])["F指数"].mean().to_dict()
+    s_top3_mean = df[df["S指数順位"] <= 3].groupby(["日付_norm", "場所R"])["S指数"].mean().to_dict()
+    f_top3_mean = df[df["F指数順位"] <= 3].groupby(["日付_norm", "場所R"])["F指数"].mean().to_dict()
 
     s_top3_list, f_top3_list, s_lv_list, f_lv_list = [], [], [], []
-    for d_v, br_v, tr_v, sfc_v in zip(df["日付"], df["場所R"], df["トラック"], df["SFクラス"]):
+    for d_v, br_v, tr_v, sfc_v in zip(df["日付_norm"], df["場所R"], df["トラック"], df["SFクラス"]):
         sm = s_top3_mean.get((d_v, br_v), np.nan)
         fm = f_top3_mean.get((d_v, br_v), np.nan)
         s_top3_list.append(round(sm, 1) if pd.notna(sm) else np.nan)
@@ -973,7 +1008,7 @@ def analyze_dataframe(raw_df: pd.DataFrame, train_map: dict) -> pd.DataFrame:
     df["flg_F1_Blood"] = (df["F指数順位"] == 1) & (df["血統連順位"] <= 3)
     df["flg_F70_Blood"] = (df["F指数"] >= 70) & (df["血統連順位"] <= 3)
 
-    # TUA・ARMS最適化フラグ（全期間61,820頭検証ベース）
+    # TUA・ARMS最適化フラグ
     df["flg_Dirt_TUA1_F3"] = (df["トラック"] == "ダ") & (df["TUA指数順位"] == 1) & (df["F指数順位"] <= 3)
     df["flg_Shiba_TUA1_F3"] = (df["トラック"] == "芝") & (df["TUA指数順位"] == 1) & (df["F指数順位"] <= 3)
     df["flg_Dirt_F1_TUA3"] = (df["トラック"] == "ダ") & (df["F指数順位"] == 1) & (df["TUA指数順位"] <= 3)
@@ -1025,7 +1060,6 @@ def analyze_dataframe(raw_df: pd.DataFrame, train_map: dict) -> pd.DataFrame:
     df["flg_SF_BothHigh"] = (df["S水準"] == "高") & (df["F水準"] == "高") & (df["S指数順位"] <= 3) & (df["F指数順位"] <= 3)
     df["flg_SF_BothLow"] = (df["S水準"] == "低") & (df["F水準"] == "低") & (df["S指数順位"] <= 3) & (df["F指数順位"] <= 3)
 
-    # 調教系フラグ
     df["flg_Sakaro_Acc"] = df["坂路ラップ型"].isin(["A1", "A2", "A3"])
     df["flg_Sakaro_A3"] = df["坂路ラップ型"] == "A3"
     df["flg_Sakaro_A2"] = df["坂路ラップ型"] == "A2"
@@ -1034,7 +1068,6 @@ def analyze_dataframe(raw_df: pd.DataFrame, train_map: dict) -> pd.DataFrame:
     df["特選厩舎メモ"] = df["調教師"].map(lambda t: SPECIAL_TRAINERS.get(t, ""))
     df["flg_SpecialTrainer"] = df["特選厩舎メモ"] != ""
 
-    # ステップ1：V2.2 動的スコア算出（ARMS・TUA重複＆芝TUA最適化＋調教統合）
     scores, tags_list, tiers, trainer_match_list = [], [], [], []
     for row in df.to_dict("records"):
         sc = 0
@@ -1074,7 +1107,6 @@ def analyze_dataframe(raw_df: pd.DataFrame, train_map: dict) -> pd.DataFrame:
             sc += 30
             tags.append(("🎯F1×血統連", "value"))
 
-        # --- ARMS & TUA 最適化ブロック（全61,820頭検証反映） ---
         if row["flg_Dirt_F1_TUA3"]:
             sc += 50
             tags.append(("🚀ダF1×TUA3", "golden"))
@@ -1110,7 +1142,6 @@ def analyze_dataframe(raw_df: pd.DataFrame, train_map: dict) -> pd.DataFrame:
         if row["flg_ARM3_TUA3_F3"]:
             sc += 15
             tags.append(("🏆3指数(F/ARM/TUA)3位内", "golden"))
-        # -----------------------------------------------------
 
         if row["flg_Course1_S3"]:
             sc += 15
@@ -1147,7 +1178,6 @@ def analyze_dataframe(raw_df: pd.DataFrame, train_map: dict) -> pd.DataFrame:
             sc += 50
             tags.append(("✨ARM1×Fup6-7", "golden"))
 
-        # 印（C, N, Z, M, F, Y, D + 任意）
         for m_ch in row["印リスト"]:
             if m_ch in MARK_SPECS:
                 lbl, pts, kind, _ = MARK_SPECS[m_ch]
@@ -1157,7 +1187,6 @@ def analyze_dataframe(raw_df: pd.DataFrame, train_map: dict) -> pd.DataFrame:
                 sc += 10
                 tags.append((f"印{m_ch}", "warn"))
 
-        # 調教バッジ＆加点
         lap = row["坂路ラップ型"]
         if lap == "A3":
             sc += 20
@@ -1189,7 +1218,6 @@ def analyze_dataframe(raw_df: pd.DataFrame, train_map: dict) -> pd.DataFrame:
         if row["flg_調前日"]:
             tags.append(("📅調前日", "prevday"))
 
-        # PDF S・Fバランス攻略
         if row["flg_SF_SHigh_F1_68"]:
             sc += 25
             tags.append(("📈S高×F1(68+)", "golden"))
@@ -1213,7 +1241,6 @@ def analyze_dataframe(raw_df: pd.DataFrame, train_map: dict) -> pd.DataFrame:
         if row["flg_TrackChange"] and sc >= 25:
             tags.append((f"替:{row['芝ダート変わり']}", "warn"))
 
-        # 各主要指数の順位基礎点（2〜3位にも+5pt付与）
         if row["F指数順位"] == 1:
             sc += 15
         elif row["F指数順位"] in (2, 3):
@@ -1250,7 +1277,6 @@ def analyze_dataframe(raw_df: pd.DataFrame, train_map: dict) -> pd.DataFrame:
     df["厩舎調教合致"] = trainer_match_list
     df["flg_厩舎調教合致"] = df["厩舎調教合致"] != ""
 
-    # ステップ2：単勝30倍相当（9番人気以下）黄金穴馬アラート判定
     hole_flags, hole_patterns_list = [], []
     hole_arms_flags, hole_nige_flags, hole_short_flags, hole_fup_flags, hole_mark_flags = [], [], [], [], []
 
@@ -1471,41 +1497,68 @@ def style_rank_cell(val):
 
 
 # =========================================================
-# 6. メインUI（コンパクトヘッダー ＋ GitHub自動読込）
+# 6. サイドバー：CSV選択（GitHub記憶CSV / 手動アップロードの確実切替）
 # =========================================================
-st.markdown(
-    '<div class="app-header">🏇 競馬12.4 V2.2｜46列＆調教・ARMS/TUA最適化'
-    '<span class="app-sub">F → S → ARM → TUA → Fup2 → 坂路調 → 坂路血 → 時計血 → コース連 → 血統連 → バランス ＋ 坂路/ウッド実タイム</span>'
-    '</div>',
-    unsafe_allow_html=True,
-)
-
 repo_merged, repo_hanro, repo_wood = find_repo_csv_files()
 
 with st.sidebar:
     st.header("📂 データ読み込み")
+
+    source_options = []
+    if repo_merged:
+        source_options.append("GitHub内CSV（記憶ファイル）")
+    source_options.append("手動アップロードCSV")
+
+    def _on_source_change():
+        for k in ("sel_venue", "sel_race", "pills_sel_venue", "pills_sel_race", "radio_sel_venue", "radio_sel_race"):
+            st.session_state.pop(k, None)
+
+    source_mode = st.radio(
+        "読み込み元",
+        source_options,
+        index=0,
+        key="csv_source_mode",
+        on_change=_on_source_change,
+    )
+
     selected_repo_path = None
     if repo_merged:
         repo_names = [p.name for p in repo_merged]
-        picked_name = st.selectbox("GitHub内 統合CSV（最新自動選択）", repo_names, index=0)
+        picked_name = st.selectbox(
+            "GitHub内 統合CSV一覧",
+            repo_names,
+            index=0,
+            key="repo_csv_selectbox",
+            on_change=_on_source_change,
+        )
         selected_repo_path = next(p for p in repo_merged if p.name == picked_name)
-    else:
-        st.caption("リポジトリ内に統合CSVが見つかりません。")
 
-    uploaded = st.file_uploader("統合CSV 手動アップロード（優先）", type=["csv"])
+    def _on_upload_change():
+        st.session_state["csv_source_mode"] = "手動アップロードCSV"
+        _on_source_change()
+
+    uploaded = st.file_uploader(
+        "統合CSV 手動アップロード",
+        type=["csv"],
+        key="manual_merged_uploader",
+        on_change=_on_upload_change,
+    )
 
     st.subheader("🐎 調教CSV（自動読込＋手動上書き）")
-    up_hanro = st.file_uploader("出馬表_坂路.csv（任意・上書き用）", type=["csv"])
-    up_wood = st.file_uploader("出馬表_ウッド.csv（任意・上書き用）", type=["csv"])
+    up_hanro = st.file_uploader("出馬表_坂路.csv（任意・上書き用）", type=["csv"], key="manual_hanro_uploader")
+    up_wood = st.file_uploader("出馬表_ウッド.csv（任意・上書き用）", type=["csv"], key="manual_wood_uploader")
 
 csv_bytes = None
 active_source = ""
-if uploaded is not None:
+if source_mode == "手動アップロードCSV" and uploaded is not None:
     csv_bytes = uploaded.getvalue()
     active_source = f"手動: {uploaded.name}"
 elif selected_repo_path is not None:
     csv_bytes = selected_repo_path.read_bytes()
     active_source = f"GitHub: {selected_repo_path.name}"
+elif uploaded is not None:
+    csv_bytes = uploaded.getvalue()
+    active_source = f"手動: {uploaded.name}"
 
 if csv_bytes is None:
     st.info("GitHubに統合CSVを置くか、左側のサイドバーからCSVをアップロードしてください。")
@@ -1519,18 +1572,28 @@ wood_src = f"手動:{up_wood.name}" if up_wood is not None else (f"GitHub:{repo_
 
 try:
     raw_df = load_csv_auto(csv_bytes)
-    date_series = raw_df["日付"].apply(parse_ymd) if "日付" in raw_df.columns else pd.Series([""])
+    date_col_name = "日付" if "日付" in raw_df.columns else next((c for c in raw_df.columns if "日付" in c), "")
+    date_series = raw_df[date_col_name].apply(parse_ymd) if date_col_name else pd.Series([""] * len(raw_df))
     all_dates = sorted([d for d in date_series.unique().tolist() if d], reverse=True)
     selected_date = all_dates[0] if all_dates else ""
+
     if len(all_dates) > 1:
         with st.sidebar:
-            selected_date = st.selectbox("📅 対象開催日（最新自動選択）", all_dates, index=0)
+            selected_date = st.selectbox(
+                "📅 対象開催日（最新自動選択）",
+                all_dates,
+                index=0,
+                format_func=format_display_date,
+                key=f"date_select_{active_source}",
+                on_change=_on_source_change,
+            )
         raw_df = raw_df[date_series == selected_date].copy()
 
     train_map, train_meta = parse_training_data(hanro_bytes, wood_bytes, selected_date)
     df = analyze_dataframe(raw_df, train_map)
 
-    st.sidebar.success(f"統合CSV: {active_source}\n\n坂路: {hanro_src} ｜ ウッド: {wood_src}")
+    disp_date = format_display_date(selected_date)
+    st.sidebar.success(f"📅 開催日: {disp_date}\n\n統合CSV: {active_source}\n\n坂路: {hanro_src} ｜ ウッド: {wood_src}")
     if (train_meta["has_hanro"] or train_meta["has_wood"]) and not train_meta["has_prev_weekend"]:
         st.sidebar.caption("※前週土日データがCSVに含まれていないため、調教C（土日坂路＋水木W）は未検出です。TARGET出力期間を10日以上にすると自動判定されます。")
 except Exception as e:
@@ -1538,7 +1601,18 @@ except Exception as e:
     st.stop()
 
 # =========================================================
-# 7. サイドバー：チェックBOXフィルタ（ARMS/TUA ＋ 調教 ＋ 穴馬 ＋ 本線）
+# 7. 最上部ヘッダー（選択中の日付・ファイル名を常に表示）
+# =========================================================
+st.markdown(
+    f'<div class="app-header">🏇 競馬 V2.2｜46列＆調教・ARMS/TUA最適化'
+    f'<span class="app-date-pill">📅 {disp_date}</span>'
+    f'<span class="app-sub">読込中: <b>{active_source}</b>（{df["場所R"].nunique()}R / {len(df)}頭）</span>'
+    f'</div>',
+    unsafe_allow_html=True,
+)
+
+# =========================================================
+# 8. サイドバー：チェックBOXフィルタ（ARMS/TUA ＋ 調教 ＋ 穴馬 ＋ 本線）
 # =========================================================
 with st.sidebar:
     st.divider()
@@ -1620,7 +1694,7 @@ if selected_filter_cols:
     filtered_all = filtered_all[mask]
 
 # =========================================================
-# 8. タブ切り替え：レース別 / 全R狙い目＆調教 / 馬券パック
+# 9. タブ切り替え：レース別 / 全R狙い目＆調教 / 馬券パック
 # =========================================================
 tab_race, tab_all, tab_pack = st.tabs(["📊 レース別", "🎯 全R狙い目＆調教", "🎫 馬券パック"])
 
@@ -1650,7 +1724,7 @@ with tab_race:
 
     summary_html = "".join([
         '<div class="race-summary">',
-        f'<div class="race-summary-title">{selected_race}｜{rdf["レースクラス"].iloc[0]}｜{rdf["距離"].iloc[0]}（{rdf["日付"].iloc[0]}）</div>',
+        f'<div class="race-summary-title">{selected_race}｜{rdf["レースクラス"].iloc[0]}｜{rdf["距離"].iloc[0]}（{rdf["日付表示"].iloc[0]}）</div>',
         '<div class="race-kpi-row">',
         f'<span>評価: <b>{rating}</b></span>',
         f'<span><b>{mode}</b></span>',
@@ -1701,7 +1775,7 @@ with tab_all:
     hole_total = int(filtered_all["flg_GoldHole"].sum())
     mark_total = int(filtered_all["flg_Mark_Any"].sum())
     tmatch_total = int(filtered_all["flg_厩舎調教合致"].sum())
-    st.markdown(f"**🎯 全レース該当馬一覧（{len(filtered_all)}頭｜📌印 {mark_total}｜🎯厩舎合致 {tmatch_total}｜🌋黄金穴 {hole_total}）**")
+    st.markdown(f"**🎯 全レース該当馬一覧（{disp_date}｜{len(filtered_all)}頭｜📌印 {mark_total}｜🎯厩舎合致 {tmatch_total}｜🌋黄金穴 {hole_total}）**")
     if len(filtered_all) == 0:
         st.warning("現在のフィルタ条件に該当する馬がいません。サイドバーのチェックを調整してください。")
     else:
@@ -1719,7 +1793,7 @@ with tab_all:
         )
 
 with tab_pack:
-    st.markdown(f"**🎫 {selected_race} ハイブリッド馬券パック（V2.2・ARMS/TUA最適化＆調教対応）**")
+    st.markdown(f"**🎫 {selected_race}（{disp_date}）ハイブリッド馬券パック（V2.2・ARMS/TUA最適化＆調教対応）**")
     rdf_sorted = rdf.sort_values(["動的スコア", "F指数"], ascending=[False, False])
     st.info(f"**{rating}** ｜ **{mode}** ｜ {gap_txt} ｜ {bal_txt}")
 
@@ -1729,7 +1803,6 @@ with tab_pack:
     axis = rdf_sorted.head(1)
     used_uma = set(axis["馬番"].tolist())
 
-    # 2列目（本線相手）：ARMS×TUAダブル上位・ARMS120×TUA190を追加
     col2_pool = rdf_sorted[~rdf_sorted["馬番"].isin(used_uma)]
     col2_pick = col2_pool[
         (col2_pool["動的スコア"] >= 50)
@@ -1747,7 +1820,6 @@ with tab_pack:
     ].head(4)
     used_uma.update(col2_pick["馬番"].tolist())
 
-    # 3列目（ヒモ穴・押さえ）：ARMS1-3位・TUA1-3位を追加して取りこぼしを防止
     col3_pool = rdf_sorted[~rdf_sorted["馬番"].isin(used_uma)]
     col3_holes = col3_pool[col3_pool["flg_GoldHole"]]
     col3_others = col3_pool[
