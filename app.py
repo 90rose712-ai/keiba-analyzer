@@ -425,17 +425,67 @@ def load_csv_auto(file_bytes: bytes) -> pd.DataFrame:
     raise ValueError("CSVの文字コードを自動判別できませんでした（UTF-8 / CP932対応）。")
 
 
+def _extract_csv_date_sort_key(p: Path):
+    s = unicodedata.normalize("NFKC", p.name)
+    is_all_period = 1 if "全期間" in s else 0
+    is_test = 1 if "テスト" in s else 0
+    is_new_tag = 0 if "新" in s else 1
+
+    # 1. CSV内部の「日付」または「年月日」列から最新の開催日(YYYYMMDD)を取得
+    ymd_int = 0
+    for enc in ("utf-8-sig", "utf-8", "cp932", "shift_jis"):
+        try:
+            head_df = pd.read_csv(p, encoding=enc, dtype=str, nrows=20)
+            head_df.columns = [unicodedata.normalize("NFKC", str(c)).strip() for c in head_df.columns]
+            date_col = (
+                "日付"
+                if "日付" in head_df.columns
+                else ("年月日" if "年月日" in head_df.columns else next((c for c in head_df.columns if "日付" in c or "年月日" in c), ""))
+            )
+            if date_col and len(head_df) > 0:
+                ymds = [parse_ymd(v) for v in head_df[date_col].dropna().tolist()]
+                valid_ymds = [int(y) for y in ymds if len(y) == 8 and y.isdigit()]
+                if valid_ymds:
+                    ymd_int = max(valid_ymds)
+            break
+        except Exception:
+            continue
+
+    if ymd_int > 0:
+        return (is_all_period, is_test, -ymd_int, is_new_tag, s)
+
+    # 2. フォールバック：ファイル名から日付を抽出して降順ソート
+    m_ymd = re.search(r"(20\d{2})[年/\-\.]?(\d{1,2})[月/\-\.]?(\d{1,2})", s)
+    if m_ymd:
+        y, m, d = int(m_ymd.group(1)), int(m_ymd.group(2)), int(m_ymd.group(3))
+        return (is_all_period, is_test, -(y * 10000 + m * 100 + d), is_new_tag, s)
+
+    m_md = re.search(r"(?<!\d)(\d{1,2})[/\-\.](\d{1,2})(?!\d)", s)
+    if m_md:
+        m, d = int(m_md.group(1)), int(m_md.group(2))
+        if 1 <= m <= 12 and 1 <= d <= 31:
+            return (is_all_period, is_test, -(m * 100 + d), is_new_tag, s)
+
+    m_mmdd = re.search(r"(?<!\d)(\d{2})(\d{2})(?!\d)", s)
+    if m_mmdd:
+        m, d = int(m_mmdd.group(1)), int(m_mmdd.group(2))
+        if 1 <= m <= 12 and 1 <= d <= 31:
+            return (is_all_period, is_test, -(m * 100 + d), is_new_tag, s)
+
+    return (is_all_period, is_test, 0, is_new_tag, s)
+
+
 def find_repo_csv_files():
     base_dir = Path(__file__).resolve().parent
     all_csvs = [p for p in base_dir.glob("*.csv") if p.is_file()]
     hanro_csvs = [p for p in all_csvs if "坂路" in p.name and "統合" not in p.name]
     wood_csvs = [p for p in all_csvs if "ウッド" in p.name and "統合" not in p.name]
     exclude_set = set(hanro_csvs) | set(wood_csvs)
-    # 当日統合CSV・結果配当CSV・年間進行形CSVなど現在使用中の全CSVに対応（当日用を優先ソート）
+
     merged_csvs = [p for p in all_csvs if p not in exclude_set]
-    merged_csvs.sort(key=lambda p: (0 if "全期間" not in p.name else 1, -p.stat().st_mtime, p.name))
-    for lst in (hanro_csvs, wood_csvs):
-        lst.sort(key=lambda p: (p.stat().st_mtime, p.name), reverse=True)
+    merged_csvs.sort(key=_extract_csv_date_sort_key)
+    hanro_csvs.sort(key=_extract_csv_date_sort_key)
+    wood_csvs.sort(key=_extract_csv_date_sort_key)
     return merged_csvs, hanro_csvs, wood_csvs
 
 
@@ -850,7 +900,7 @@ def analyze_dataframe(raw_df: pd.DataFrame, train_map: dict) -> pd.DataFrame:
     df["同馬番騎手"] = (same_jockey_cnt >= 2) & (df["騎手"] != "")
 
     # =====================================================
-    # 研究1〜7統合：レース内母標準偏差（ddof=0）＆SD信頼度ランク（S〜D）
+    # レース内母標準偏差（ddof=0）＆SD信頼度ランク（S〜D）
     # ※発走前の全登録馬ベースで算出し、元の指数順位は一切繰り上げない
     # =====================================================
     sd_info_map = {}
@@ -1639,7 +1689,7 @@ def style_rank_cell(val):
 
 
 # =========================================================
-# 6. サイドバー：CSV選択（GitHub記憶CSV / 手動アップロードの確実切替）
+# 6. サイドバー：CSV選択（開催日付降順＆毎回最新CSV自動選択）
 # =========================================================
 repo_merged, repo_hanro, repo_wood = find_repo_csv_files()
 
@@ -1666,8 +1716,16 @@ with st.sidebar:
     selected_repo_path = None
     if repo_merged:
         repo_names = [p.name for p in repo_merged]
+        newest_name = repo_names[0]
+        if (
+            st.session_state.get("_latest_repo_csv") != newest_name
+            or st.session_state.get("repo_csv_selectbox") not in repo_names
+        ):
+            st.session_state["_latest_repo_csv"] = newest_name
+            st.session_state["repo_csv_selectbox"] = newest_name
+
         picked_name = st.selectbox(
-            "GitHub内 統合CSV一覧",
+            "GitHub内 統合CSV一覧（新しい順）",
             repo_names,
             index=0,
             key="repo_csv_selectbox",
