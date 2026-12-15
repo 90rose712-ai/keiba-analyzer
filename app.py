@@ -12,7 +12,7 @@ import streamlit as st
 # 1. ページ設定 & スマホ徹底最適化CSS（既存デザイン完全維持）
 # =========================================================
 st.set_page_config(
-    page_title="競馬 V2.4｜最強統合ロジック＆SD信頼度・調教アナライザー",
+    page_title="競馬 V2.5｜種牡馬黄金優先＆SD信頼度・調教アナライザー",
     page_icon="🏇",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -820,8 +820,66 @@ def match_trainer_training_rule(row: dict) -> list:
     return hits
 
 
+def match_sire_golden_rule(row: dict):
+    """
+    種牡馬黄金条件（全62,308頭検証：17パターン・勝率29.1%・単回229.7%）
+    戻り値: (ラベル, 加点pt, 全体フラグ, 距離7パターンフラグ, 開催場10パターンフラグ)
+    """
+    s = row["種牡馬"]
+    if not s:
+        return ("", 0, False, False, False)
+
+    v = row["開催場"]
+    d = row["距離"]
+    f1 = row["F指数順位"] == 1
+    a1 = row["ARMS指数順位"] == 1
+    t1 = row["TUA指数順位"] == 1
+    fup1 = row["Fup2指数順位"] == 1
+    bl1 = row["血統連順位"] == 1
+
+    # 1. ピンポイントコース距離7パターン（勝率29.2%・単回351.1%）
+    if s == "レイデオロ" and f1 and d == "芝1600":
+        return ("👑種牡馬鉄板:レイデオロ×F1×芝1600(勝50%/単回180%)", 55, True, True, False)
+    if s == "ドレフォン" and fup1 and d == "ダ1200":
+        return ("💎種牡馬黄金:ドレフォン×Fup1×ダ1200(単回615%)", 50, True, True, False)
+    if s == "モズアスコット" and t1 and d == "芝1600":
+        return ("💎種牡馬黄金:モズアスコット×TUA1×芝1600(単回384%)", 45, True, True, False)
+    if s == "ミッキーアイル" and bl1 and d == "芝1400":
+        return ("💎種牡馬黄金:ミッキーアイル×血統1×芝1400(単回351%)", 45, True, True, False)
+    if s == "レイデオロ" and fup1 and d == "芝2400":
+        return ("💎種牡馬黄金:レイデオロ×Fup1×芝2400(単回268%)", 45, True, True, False)
+    if s == "サトノダイヤモンド" and fup1 and d == "芝2000":
+        return ("💎種牡馬黄金:サトノダイヤ×Fup1×芝2000(単回209%)", 45, True, True, False)
+    if s == "ルーラーシップ" and fup1 and d == "芝2000":
+        return ("💎種牡馬黄金:ルーラーシップ×Fup1×芝2000(単回307%)", 40, True, True, False)
+
+    # 2. 開催場所別10パターン（勝率29.1%・単回184.7%）
+    if s == "エピファネイア" and f1 and v == "名":
+        return ("👑種牡馬鉄板:エピファ×F1×中京(勝52%/単回132%)", 55, True, False, True)
+    if s == "ルヴァンスレーヴ" and f1 and v == "中":
+        return ("👑種牡馬鉄板:ルヴァンス×F1×中山(勝44%/単回132%)", 50, True, False, True)
+    if s == "シルバーステート" and bl1 and v == "京":
+        return ("👑種牡馬鉄板:シルステ×血統1×京都(勝38%/単回180%)", 50, True, False, True)
+    if s == "エピファネイア" and fup1 and v == "名":
+        return ("👑種牡馬鉄板:エピファ×Fup1×中京(勝33%/単回189%)", 48, True, False, True)
+    if s == "モーリス" and f1 and v == "京":
+        return ("🎯種牡馬鉄板:モーリス×F1×京都(勝32%/単回147%)", 45, True, False, True)
+    if s == "モズアスコット" and t1 and v == "阪":
+        return ("💎種牡馬黄金:モズアスコット×TUA1×阪神(単回333%)", 45, True, False, True)
+    if s == "モズアスコット" and a1 and v == "阪":
+        return ("💎種牡馬黄金:モズアスコット×ARM1×阪神(単回322%)", 45, True, False, True)
+    if s == "エピファネイア" and fup1 and v == "新":
+        return ("💎種牡馬黄金:エピファ×Fup1×新潟(単回273%)", 45, True, False, True)
+    if s == "キズナ" and t1 and v == "阪":
+        return ("💎種牡馬黄金:キズナ×TUA1×阪神(単回235%)", 45, True, False, True)
+    if s == "キズナ" and fup1 and v == "京":
+        return ("🎯種牡馬黄金:キズナ×Fup1×京都(単回145%)", 38, True, False, True)
+
+    return ("", 0, False, False, False)
+
+
 # =========================================================
-# 5. 全46列データ解析 & V2.4 最強統合ロジック（SD信頼度統合）
+# 5. 全46列データ解析 & V2.5 最強統合ロジック（種牡馬優先搭載）
 # =========================================================
 @st.cache_data(show_spinner=False)
 def analyze_dataframe(raw_df: pd.DataFrame, train_map: dict) -> pd.DataFrame:
@@ -1068,7 +1126,7 @@ def analyze_dataframe(raw_df: pd.DataFrame, train_map: dict) -> pd.DataFrame:
         df[k] = v
 
     # =====================================================
-    # V2.4 最強統合フラグ定義（V2.3 + SD統合）
+    # V2.5 最強統合フラグ定義（種牡馬黄金条件・優先統合）
     # =====================================================
     df["flg_F72"] = df["F指数"] >= 72
     df["flg_F70_S3"] = (df["F指数"] >= 70) & (df["S指数順位"] <= 3)
@@ -1169,12 +1227,24 @@ def analyze_dataframe(raw_df: pd.DataFrame, train_map: dict) -> pd.DataFrame:
     df["flg_SpecialTrainer"] = df["特選厩舎メモ"] != ""
 
     # =====================================================
-    # スコアリング（重複インフレ防止・階段式＋V2.4 SDピンポイント統合）
+    # スコアリング（V2.5：種牡馬黄金条件・優先統合）
     # =====================================================
     scores, tags_list, tiers, trainer_match_list = [], [], [], []
+    sire_gold_list, sire_course_list, sire_venue_list, sire_memo_list = [], [], [], []
+
     for row in df.to_dict("records"):
         sc = 0
         tags = []
+
+        # 0. 種牡馬黄金条件（最優先バッジ＆加点：勝率29.1%・単回229.7%）
+        s_lbl, s_pts, is_sg, is_sc, is_sv = match_sire_golden_rule(row)
+        sire_gold_list.append(is_sg)
+        sire_course_list.append(is_sc)
+        sire_venue_list.append(is_sv)
+        sire_memo_list.append(s_lbl)
+        if is_sg:
+            sc += s_pts
+            tags.append((s_lbl, "golden"))
 
         # 1. F指数ベース
         if row["flg_F72"]:
@@ -1232,7 +1302,7 @@ def analyze_dataframe(raw_df: pd.DataFrame, train_map: dict) -> pd.DataFrame:
             sc += 10
             tags.append(("⚪Tier4:AT上位ヒモ", "muted"))
 
-        # 3.5. V2.4 SD信頼度ピンポイント加点（重複インフレ防止階段式）
+        # 3.5. SD信頼度ピンポイント加点（重複インフレ防止階段式）
         if row["flg_SD_ARMS1_Reversal"]:
             if row["flg_AT_Tier1"] or row["flg_Mixed_F1_Fup1_ARM3"]:
                 sc += 10
@@ -1440,6 +1510,10 @@ def analyze_dataframe(raw_df: pd.DataFrame, train_map: dict) -> pd.DataFrame:
     df["狙い目区分"] = tiers
     df["厩舎調教合致"] = trainer_match_list
     df["flg_厩舎調教合致"] = df["厩舎調教合致"] != ""
+    df["flg_SireGolden"] = sire_gold_list
+    df["flg_SireGolden_Course"] = sire_course_list
+    df["flg_SireGolden_Venue"] = sire_venue_list
+    df["種牡馬黄金条件"] = sire_memo_list
 
     # =====================================================
     # 黄金穴馬アラート（人気薄の逆転パターン＋Tier2穴）
@@ -1530,6 +1604,7 @@ def analyze_dataframe(raw_df: pd.DataFrame, train_map: dict) -> pd.DataFrame:
 
 def judge_race_rating(rdf: pd.DataFrame):
     has_f72 = bool(rdf["flg_F72"].any())
+    has_sire_gold = bool(rdf["flg_SireGolden"].any())
     f_gap = rdf["F断層"].iloc[0] if len(rdf) else np.nan
     is_mixed = bool(rdf["flg_MixedRace"].iloc[0]) if len(rdf) else False
     sd_rank = rdf["SD信頼度ランク"].iloc[0] if len(rdf) else "B級（標準戦）"
@@ -1539,7 +1614,8 @@ def judge_race_rating(rdf: pd.DataFrame):
 
     has_strong_axis = bool(
         (
-            rdf["flg_Mark_N"]
+            rdf["flg_SireGolden"]
+            | rdf["flg_Mark_N"]
             | rdf["flg_FUP2_Keizoku_Pop1"]
             | rdf["flg_Mixed_F1_Fup1_ARM3"]
             | rdf["flg_AT_Tier1"]
@@ -1571,6 +1647,8 @@ def judge_race_rating(rdf: pd.DataFrame):
 
     mix_tag = "混在戦" if is_mixed else "集中戦"
     mode = f"モードA（F≧65主役/{mix_tag}）" if (rdf["F指数"] >= 65).any() else f"モードB（期待値軸/{mix_tag}）"
+    if has_sire_gold:
+        mode += "・🐎種牡馬優先"
 
     sd_part = f"SD信頼:{sd_rank.split('（')[0]}(F{f_sd:.1f}/ARM{a_sd:.1f})" if (pd.notna(f_sd) and pd.notna(a_sd)) else f"SD信頼:{sd_rank.split('（')[0]}"
     if is_fl_ah:
@@ -1620,7 +1698,7 @@ def build_horse_card_html(row: dict) -> str:
     card_cls = "horse-card"
     if row["flg_GoldHole"]:
         card_cls += " horse-card-bomb"
-    elif row["動的スコア"] >= 90:
+    elif row["動的スコア"] >= 90 or row["flg_SireGolden"]:
         card_cls += " horse-card-top"
     elif row["動的スコア"] >= 55:
         card_cls += " horse-card-hole"
@@ -1804,7 +1882,7 @@ except Exception as e:
 # 7. 最上部ヘッダー（選択中の日付・ファイル名を常に表示）
 # =========================================================
 st.markdown(
-    f'<div class="app-header">🏇 競馬 V2.4｜最強統合ロジック＆SD信頼度・調教アナライザー'
+    f'<div class="app-header">🏇 競馬 V2.5｜種牡馬黄金優先＆SD信頼度・調教アナライザー'
     f'<span class="app-date-pill">📅 {disp_date}</span>'
     f'<span class="app-sub">読込中: <b>{active_source}</b>（{df["場所R"].nunique()}R / {len(df)}頭）</span>'
     f'</div>',
@@ -1812,9 +1890,18 @@ st.markdown(
 )
 
 # =========================================================
-# 8. サイドバー：チェックBOXフィルタ（SD信頼度＋排他4階層＋5大公式＋調教＋穴馬）
+# 8. サイドバー：チェックBOXフィルタ（種牡馬黄金＋SD信頼度＋排他4階層＋5大公式＋調教＋穴馬）
 # =========================================================
 with st.sidebar:
+    st.divider()
+    st.header("🧬 種牡馬黄金条件（最優先）フィルタ")
+    sire_filters = {
+        "👑 種牡馬黄金条件すべて（全17パターン・勝29%/単回230%）": "flg_SireGolden",
+        "💎 種牡馬×コース距離7パターン（勝29%/単回351%）": "flg_SireGolden_Course",
+        "🎯 種牡馬×開催場10パターン（勝29%/単回185%）": "flg_SireGolden_Venue",
+    }
+    selected_filter_cols = [col for label, col in sire_filters.items() if st.checkbox(label, value=False)]
+
     st.divider()
     st.header("📐 SD信頼度（標準偏差）フィルタ")
     sd_filters = {
@@ -1822,7 +1909,7 @@ with st.sidebar:
         "👑 SD信頼度 S級（超信頼・軸鉄板）のみ": "flg_SD_S",
         "⚡ F低SD × ARMS高SD（ARMS1位逆転軸）": "flg_SD_ARMS1_Reversal",
     }
-    selected_filter_cols = [col for label, col in sd_filters.items() if st.checkbox(label, value=False)]
+    selected_filter_cols += [col for label, col in sd_filters.items() if st.checkbox(label, value=False)]
 
     st.divider()
     st.header("👑 排他4階層＆混在特効フィルタ")
@@ -1935,6 +2022,7 @@ with tab_race:
     rdf = df[df["場所R"] == selected_race].sort_values("馬番").copy()
     rating, mode, gap_txt, bal_txt = judge_race_rating(rdf)
     target_cnt = int((rdf["動的スコア"] >= 55).sum())
+    sire_cnt = int(rdf["flg_SireGolden"].sum())
     hole_cnt = int(rdf["flg_GoldHole"].sum())
     mark_cnt = int(rdf["flg_Mark_Any"].sum())
     acc_cnt = int(rdf["flg_Sakaro_Acc"].sum())
@@ -1948,6 +2036,7 @@ with tab_race:
         f'<span><b>{mode}</b></span>',
         f'<span>{gap_txt}</span>',
         f'<span>狙い目: <b>{target_cnt}/{len(rdf)}頭</b></span>',
+        f'<span>🧬種牡馬黄金: <b>{sire_cnt}</b></span>',
         f'<span>📌印: <b>{mark_cnt}</b></span>',
         f'<span>⚡坂加速: <b>{acc_cnt}</b></span>',
         f'<span>🎯厩舎合致: <b>{tmatch_cnt}</b></span>',
@@ -1959,9 +2048,9 @@ with tab_race:
 
     sort_opt = st.radio("並び順", ["スコア順", "馬番順", "黄金穴馬優先"], horizontal=True, label_visibility="collapsed")
     if sort_opt == "スコア順":
-        card_df = rdf.sort_values(["動的スコア", "F指数"], ascending=[False, False])
+        card_df = rdf.sort_values(["flg_SireGolden", "動的スコア", "F指数"], ascending=[False, False, False])
     elif sort_opt == "黄金穴馬優先":
-        card_df = rdf.sort_values(["flg_GoldHole", "動的スコア"], ascending=[False, False])
+        card_df = rdf.sort_values(["flg_GoldHole", "flg_SireGolden", "動的スコア"], ascending=[False, False, False])
     else:
         card_df = rdf
 
@@ -1973,9 +2062,9 @@ with tab_race:
     for row in card_df.to_dict("records"):
         st.markdown(build_horse_card_html(row), unsafe_allow_html=True)
 
-    with st.expander("📋 全11指数＆調教・SD一覧表を開く", expanded=False):
+    with st.expander("📋 全11指数＆調教・SD・種牡馬一覧表を開く", expanded=False):
         table_cols = [
-            "馬番", "馬名", "印_norm", "狙い目区分", "動的スコア", "単勝人気順位",
+            "馬番", "馬名", "種牡馬", "種牡馬黄金条件", "印_norm", "狙い目区分", "動的スコア", "単勝人気順位",
             "SD信頼度ランク", "F_SD", "ARMS_SD",
             "坂路ラップ型", "坂路4F", "坂路L1", "ウッド5F", "ウッドL1", "厩舎調教合致", "flg_調前日",
             "穴馬情報", "騎手", "騎手区分",
@@ -1991,17 +2080,18 @@ with tab_race:
         st.dataframe(styled, use_container_width=True, hide_index=True)
 
 with tab_all:
+    sire_total = int(filtered_all["flg_SireGolden"].sum())
     hole_total = int(filtered_all["flg_GoldHole"].sum())
     mark_total = int(filtered_all["flg_Mark_Any"].sum())
     tmatch_total = int(filtered_all["flg_厩舎調教合致"].sum())
-    st.markdown(f"**🎯 全レース該当馬一覧（{disp_date}｜{len(filtered_all)}頭｜📌印 {mark_total}｜🎯厩舎合致 {tmatch_total}｜🌋黄金穴 {hole_total}）**")
+    st.markdown(f"**🎯 全レース該当馬一覧（{disp_date}｜{len(filtered_all)}頭｜🧬種牡馬黄金 {sire_total}｜📌印 {mark_total}｜🎯厩舎合致 {tmatch_total}｜🌋黄金穴 {hole_total}）**")
     if len(filtered_all) == 0:
         st.warning("現在のフィルタ条件に該当する馬がいません。サイドバーのチェックを調整してください。")
     else:
-        summary_df = filtered_all.sort_values(["flg_GoldHole", "動的スコア", "F指数"], ascending=[False, False, False]).copy()
+        summary_df = filtered_all.sort_values(["flg_SireGolden", "flg_GoldHole", "動的スコア", "F指数"], ascending=[False, False, False, False]).copy()
         summary_df["根拠"] = summary_df["根拠タグ"].apply(lambda ts: " / ".join([t[0] for t in ts]))
         show_cols = [
-            "場所R", "SD信頼度ランク", "レースクラス", "距離", "馬番", "馬名", "印_norm", "単勝人気順位",
+            "場所R", "SD信頼度ランク", "レースクラス", "距離", "馬番", "馬名", "種牡馬", "種牡馬黄金条件", "印_norm", "単勝人気順位",
             "狙い目区分", "動的スコア", "F_SD", "ARMS_SD", "坂路ラップ型", "坂路4F", "ウッド5F",
             "厩舎調教合致", "flg_調前日", "穴馬情報", "根拠", "F指数", "F指数順位", "ARMS指数", "ARMS指数順位", "TUA指数", "TUA指数順位",
         ]
@@ -2012,23 +2102,27 @@ with tab_all:
         )
 
 with tab_pack:
-    st.markdown(f"**🎫 {selected_race}（{disp_date}）ハイブリッド馬券パック（V2.4・SD信頼度＆役割棲み分け実装）**")
-    rdf_sorted = rdf.sort_values(["動的スコア", "F指数"], ascending=[False, False])
+    st.markdown(f"**🎫 {selected_race}（{disp_date}）ハイブリッド馬券パック（V2.5・種牡馬黄金最優先＆SD信頼度実装）**")
+    rdf_sorted = rdf.sort_values(["flg_SireGolden", "動的スコア", "F指数"], ascending=[False, False, False])
     st.info(f"**{rating}** ｜ **{mode}** ｜ {gap_txt} ｜ {bal_txt}")
 
     sd_rk_now = rdf["SD信頼度ランク"].iloc[0] if len(rdf) else ""
     if rating.startswith("C級") or sd_rk_now.startswith(("C級", "D級")):
         st.warning("⚠️ 混戦・低信頼（SD信頼度C/D級または断層なし）のため、資金を抑えるか手広め・穴流し推奨です。")
 
-    # 1列目（本命軸）：Tier2(穴特化)は軸にせず穴特注枠へ回し、本線軸から選出
-    axis_pool = rdf_sorted[~rdf_sorted["flg_AT_Tier2"]]
-    axis = axis_pool.head(1) if len(axis_pool) > 0 else rdf_sorted.head(1)
+    # 1列目（本命軸）：種牡馬黄金条件該当馬がいれば最優先で1列目に据える
+    if rdf_sorted["flg_SireGolden"].any():
+        axis = rdf_sorted[rdf_sorted["flg_SireGolden"]].head(1)
+    else:
+        axis_pool = rdf_sorted[~rdf_sorted["flg_AT_Tier2"]]
+        axis = axis_pool.head(1) if len(axis_pool) > 0 else rdf_sorted.head(1)
     used_uma = set(axis["馬番"].tolist())
 
-    # 2列目（本線相手）：Tier1 / Tier3 / SD逆転ARMS1位 / 5大公式 / F1-3位 / 印 / 調教合致
+    # 2列目（本線相手）：他種牡馬黄金 / Tier1 / Tier3 / SD逆転ARMS1位 / 5大公式 / F1-3位 / 印 / 調教合致
     col2_pool = rdf_sorted[(~rdf_sorted["馬番"].isin(used_uma)) & (~rdf_sorted["flg_AT_Tier2"])]
     col2_pick = col2_pool[
-        (col2_pool["動的スコア"] >= 55)
+        col2_pool["flg_SireGolden"]
+        | (col2_pool["動的スコア"] >= 55)
         | col2_pool["flg_AT_Tier1"]
         | col2_pool["flg_AT_Tier3"]
         | col2_pool["flg_SD_ARMS1_Reversal"]
@@ -2070,17 +2164,19 @@ with tab_pack:
         st.markdown("#### ◎ 1列目（本命軸）")
         for r in axis.to_dict("records"):
             warn_s = " ⚠️両低割引" if r["flg_SF_BothLow"] else ""
+            s_tag = " [🧬種牡馬黄金]" if r["flg_SireGolden"] else ""
             m_tag = f" [印:{r['印_norm']}]" if r["印_norm"] else ""
             l_tag = f" [{r['坂路ラップ型']}]" if r["坂路ラップ型"] in ("A1", "A2", "A3") else ""
-            st.success(f"**{fmt_rank(r['馬番'])}番 {r['馬名']}{m_tag}{l_tag}**（{r['動的スコア']}pt / F:{fmt_val(r['F指数'])} / ARM{fmt_rank(r['ARMS指数順位'])}・TUA{fmt_rank(r['TUA指数順位'])} / {fmt_rank(r['単勝人気順位'])}人気）{warn_s}")
+            st.success(f"**{fmt_rank(r['馬番'])}番 {r['馬名']}{s_tag}{m_tag}{l_tag}**（{r['動的スコア']}pt / F:{fmt_val(r['F指数'])} / ARM{fmt_rank(r['ARMS指数順位'])}・TUA{fmt_rank(r['TUA指数順位'])} / {fmt_rank(r['単勝人気順位'])}人気）{warn_s}")
     with p2:
         st.markdown("#### ○▲ 2列目（本線相手）")
         if len(col2_pick) == 0:
             st.write("該当なし")
         for r in col2_pick.to_dict("records"):
+            s_tag = " [🧬種牡馬黄金]" if r["flg_SireGolden"] else ""
             m_tag = f" [印:{r['印_norm']}]" if r["印_norm"] else ""
             l_tag = f" [{r['坂路ラップ型']}]" if r["坂路ラップ型"] in ("A1", "A2", "A3") else ""
-            st.info(f"**{fmt_rank(r['馬番'])}番 {r['馬名']}{m_tag}{l_tag}**（{r['動的スコア']}pt / F{fmt_rank(r['F指数順位'])}・ARM{fmt_rank(r['ARMS指数順位'])}・TUA{fmt_rank(r['TUA指数順位'])} / {fmt_rank(r['単勝人気順位'])}人気）")
+            st.info(f"**{fmt_rank(r['馬番'])}番 {r['馬名']}{s_tag}{m_tag}{l_tag}**（{r['動的スコア']}pt / F{fmt_rank(r['F指数順位'])}・ARM{fmt_rank(r['ARMS指数順位'])}・TUA{fmt_rank(r['TUA指数順位'])} / {fmt_rank(r['単勝人気順位'])}人気）")
     with p3:
         st.markdown("#### △☆ 3列目（ヒモ穴・押さえ）")
         if len(col3_pick) == 0:
