@@ -18,6 +18,17 @@ st.set_page_config(
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else os.getcwd()
 
+# 設定期間（2025/08〜2026/05/31）固定の5段階分位点境界 [20%, 40%, 60%, 80%]
+FIXED_SD_QUANTILES: Dict[str, List[float]] = {
+    "F": [12.014978, 14.692669, 16.115519, 17.591779],
+    "ARMS": [17.618300, 21.561779, 24.746372, 28.771861],
+    "TUA": [33.724677, 42.905566, 49.248331, 56.141176],
+    "S": [11.940264, 13.876227, 15.203930, 16.440613],
+    "Fup2": [0.986013, 1.210307, 1.406408, 1.604186],
+}
+
+SD_CAT_LABELS = ["1.非常に小さい", "2.小さい", "3.標準的", "4.大きい", "5.非常に大きい"]
+
 # ==============================================================================
 # 1. 共通ユーティリティ
 # ==============================================================================
@@ -180,7 +191,7 @@ def read_csv_path(filepath: str) -> pd.DataFrame:
 def scan_repo_csvs(base_dir: str) -> Tuple[List[str], List[str], List[str]]:
     """
     GitHubリポジトリ（app.py と同じフォルダ）内のCSVファイルを自動検出し、
-    1) 全指数統合CSV候補（最新順）
+    1) 全指数統合CSV候補（ファイル名内の日付・更新順で最新が先頭）
     2) 坂路調教CSV候補
     3) ウッド調教CSV候補
     に分類して返す。
@@ -191,7 +202,13 @@ def scan_repo_csvs(base_dir: str) -> Tuple[List[str], List[str], List[str]]:
         fn for fn in os.listdir(base_dir)
         if os.path.isfile(os.path.join(base_dir, fn)) and fn.lower().endswith(".csv")
     ]
-    all_csv.sort(key=lambda fn: (os.path.getmtime(os.path.join(base_dir, fn)), fn), reverse=True)
+
+    def sort_key(fn: str):
+        m = re.search(r"(\d{4})", fn)
+        dt_hint = m.group(1) if m else "0000"
+        return (dt_hint, os.path.getmtime(os.path.join(base_dir, fn)), fn)
+
+    all_csv.sort(key=sort_key, reverse=True)
 
     sakaro_csvs = [fn for fn in all_csv if "坂路" in fn]
     wood_csvs = [fn for fn in all_csv if "ウッド" in fn]
@@ -248,7 +265,155 @@ def parse_training_df(tr_df: pd.DataFrame, is_sakaro: bool) -> Dict[str, str]:
 
 
 # ==============================================================================
-# 2. V2.4 コア計算エンジン（標準偏差・信頼度S〜D・排他差分クロス加点・勝負レース判定）
+# 2. 標準偏差・レース信頼度エンジン（analyze_race_sd 完全準拠）
+# ==============================================================================
+def analyze_race_sd_df(df_input: pd.DataFrame, split_date: str = "20260531") -> Tuple[pd.DataFrame, pd.DataFrame]:
+    """
+    出走予定全馬から母標準偏差（ddof=0）および各種統計量を算出し、
+    5段階SDカテゴリ・信頼度ランク（S〜D級）を付与する。
+    ・結果確定済みレース：消・除・空欄を除外し、止・外は着順99の実出走馬として保持
+    ・発走前の当日レース（結果着順が全馬未入力）：消・除のみ除外し、全予定馬を出走対象として保持
+    ・元の発走前指数順位は一切繰り上げ・変更しない
+    """
+    df_raw = df_input.copy()
+    text_cols = [
+        "日付", "場所R", "レースクラス", "距離", "馬名", "騎手", "調教師",
+        "芝ダート変わり", "前走脚質", "間隔", "前走着順", "前走騎手・今走騎手",
+        "結果着順", "印(C,N,Z,M)", "種牡馬", "ブリンカー(B)",
+    ]
+    for c in text_cols:
+        if c in df_raw.columns:
+            df_raw[c] = df_raw[c].apply(norm_text)
+        else:
+            df_raw[c] = ""
+
+    df_raw["race_id"] = df_raw["日付"] + "_" + df_raw["場所R"]
+
+    num_cols = [
+        "馬番", "単勝人気順位", "距離差", "前馬体重", "前走相手次走馬券内",
+        "F指数", "F指数順位", "S指数", "S指数順位",
+        "ARMS指数", "ARMS指数順位", "TUA指数", "TUA指数順位",
+        "Fup2指数", "Fup2指数順位", "坂路調指数", "坂路調順位",
+        "コース連指数", "コース連順位", "血統連指数", "血統連順位",
+        "バランス指数", "バランス順位", "時計血指数", "時計血順位",
+    ]
+    for c in num_cols:
+        if c in df_raw.columns:
+            df_raw[c] = pd.to_numeric(df_raw[c].apply(norm_text), errors="coerce")
+        else:
+            df_raw[c] = np.nan
+
+    for pay_c, out_c in [("単勝配当", "単勝配当_num"), ("複勝配当", "複勝配当_num")]:
+        if pay_c in df_raw.columns:
+            df_raw[out_c] = pd.to_numeric(df_raw[pay_c].apply(norm_text), errors="coerce").fillna(0)
+        else:
+            df_raw[out_c] = 0.0
+
+    # 実出走判定（消・除・空欄は除外、止・外は着順99の実出走馬として保持）
+    df_raw["着順_num"] = df_raw["結果着順"].apply(parse_first_int)
+    df_raw["実出走"] = (~df_raw["結果着順"].isin(["消", "除", ""])) & (
+        df_raw["着順_num"].notna() | df_raw["結果着順"].isin(["止", "外"])
+    )
+    df_raw.loc[df_raw["実出走"] & df_raw["着順_num"].isna(), "着順_num"] = 99
+
+    # 発走前CSV（結果着順が1頭も入っていないレース）でも出走馬が消えないよう出走対象フラグを設定
+    race_has_res = df_raw.groupby("race_id")["実出走"].transform("sum") > 0
+    df_raw["分析対象馬"] = np.where(race_has_res, df_raw["実出走"], ~df_raw["結果着順"].isin(["消", "除"]))
+
+    # 研究1：出走予定全馬から母標準偏差（ddof=0）および各種統計量を算出
+    race_rows = []
+    for rid, grp in df_raw.groupby("race_id", sort=False):
+        row = {
+            "race_id": rid,
+            "日付": grp["日付"].iloc[0],
+            "場所R": grp["場所R"].iloc[0],
+            "レースクラス": grp["レースクラス"].iloc[0],
+            "距離": grp["距離"].iloc[0],
+            "予定頭数": len(grp),
+            "実出走頭数": int(grp["実出走"].sum()),
+        }
+        for p, vc in [("F", "F指数"), ("S", "S指数"), ("ARMS", "ARMS指数"), ("TUA", "TUA指数"), ("Fup2", "Fup2指数")]:
+            vals = np.sort(grp[vc].dropna().values)[::-1]
+            if len(vals) > 0:
+                row[f"{p}_sd"] = float(np.std(vals, ddof=0))
+                row[f"{p}_mean"] = float(np.mean(vals))
+                row[f"{p}_max"] = float(vals[0])
+                row[f"{p}_min"] = float(vals[-1])
+                row[f"{p}_median"] = float(np.median(vals))
+                row[f"{p}_range"] = float(vals[0] - vals[-1])
+                row[f"{p}_diff12"] = float(vals[0] - vals[1]) if len(vals) >= 2 else np.nan
+                row[f"{p}_diff34"] = float(vals[2] - vals[3]) if len(vals) >= 4 else np.nan
+                row[f"{p}_top3_sd"] = float(np.std(vals[:3], ddof=0)) if len(vals) >= 3 else np.nan
+                if p == "F":
+                    k20 = max(1, math.ceil(len(vals) * 0.20))
+                    row["F_top20_th"] = float(vals[k20 - 1])
+            else:
+                row[f"{p}_sd"] = np.nan
+                row[f"{p}_mean"] = np.nan
+                row[f"{p}_diff12"] = np.nan
+                if p == "F":
+                    row["F_top20_th"] = np.inf
+
+        f1 = set(grp[grp["F指数順位"] == 1]["馬番"].dropna())
+        a1 = set(grp[grp["ARMS指数順位"] == 1]["馬番"].dropna())
+        fup1 = set(grp[grp["Fup2指数順位"] == 1]["馬番"].dropna())
+        row["race_FA_agree"] = len(f1 & a1) > 0
+        row["race_FFup_agree"] = len(f1 & fup1) > 0
+        race_rows.append(row)
+
+    race_df = pd.DataFrame(race_rows)
+
+    # 研究2・6：設定期間（split_date以前）の分位点で5段階境界を固定（当日CSV時は固定基準を使用）
+    train_r = race_df[race_df["日付"] <= split_date]
+    for p in ["F", "ARMS", "TUA", "S", "Fup2"]:
+        tr_vals = train_r[f"{p}_sd"].dropna() if len(train_r) >= 30 else pd.Series(dtype=float)
+        if len(tr_vals) >= 30:
+            qs = np.percentile(tr_vals, [20, 40, 60, 80])
+        else:
+            qs = FIXED_SD_QUANTILES[p]
+        race_df[f"{p}_sd_cat"] = pd.cut(
+            race_df[f"{p}_sd"],
+            bins=[-np.inf, qs[0], qs[1], qs[2], qs[3], np.inf],
+            labels=SD_CAT_LABELS,
+            right=False,
+        ).astype(str).replace("nan", "-")
+
+    # 研究7：レース信頼度ランク（S〜D）付与
+    def judge_rank(r):
+        if (r["race_FA_agree"] or r["race_FFup_agree"]) and pd.notna(r["ARMS_sd"]) and r["ARMS_sd"] >= 24.75:
+            return "S級"
+        if pd.notna(r["ARMS_sd"]) and r["ARMS_sd"] >= 24.75 and (
+            (pd.notna(r["F_diff12"]) and r["F_diff12"] >= 3.0) or (pd.notna(r["TUA_sd"]) and r["TUA_sd"] >= 49.25)
+        ):
+            return "A級"
+        if pd.notna(r["ARMS_sd"]) and r["ARMS_sd"] < 17.62 and pd.notna(r["F_sd"]) and r["F_sd"] < 14.69 and (not r["race_FA_agree"]):
+            return "D級"
+        if pd.notna(r["ARMS_sd"]) and r["ARMS_sd"] < 21.56 and (pd.notna(r["F_diff12"]) and r["F_diff12"] <= 2.0):
+            return "C級"
+        return "B級"
+
+    race_df["信頼度ランク"] = race_df.apply(judge_rank, axis=1)
+    race_df["非対称ARMS戦"] = (
+        race_df["F_sd"].notna()
+        & race_df["ARMS_sd"].notna()
+        & (race_df["F_sd"] < 14.69)
+        & (race_df["ARMS_sd"] >= 24.75)
+    )
+
+    # 元の発走前指数順位を変更せずマージ
+    merge_cols = [c for c in race_df.columns if c not in ("日付", "場所R", "レースクラス", "距離")]
+    merged = df_raw[df_raw["分析対象馬"]].merge(race_df[merge_cols], on="race_id", how="left").reset_index(drop=True)
+    return race_df, merged
+
+
+def analyze_race_sd(csv_path: str, split_date: str = "20260531") -> Tuple[pd.DataFrame, pd.DataFrame]:
+    """ファイルパス指定での互換ラッパー"""
+    df_raw = read_csv_path(csv_path)
+    return analyze_race_sd_df(df_raw, split_date=split_date)
+
+
+# ==============================================================================
+# 3. V2.4 コア計算エンジン（排他差分クロス加点・勝負レース判定）
 # ==============================================================================
 MARK_SPECS = {"N": 55, "C": 40, "F": 40, "Y": 35, "D": 35, "M": 30, "Z": 15}
 
@@ -261,97 +426,9 @@ RELIABILITY_META = {
 }
 
 
-def compute_v24_analysis(df_raw: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFrame]:
-    df_all = df_raw.copy()
-    text_cols = [
-        "日付", "場所R", "レースクラス", "距離", "馬名", "騎手", "調教師",
-        "芝ダート変わり", "前走脚質", "間隔", "前走着順", "前走騎手・今走騎手",
-        "結果着順", "印(C,N,Z,M)", "種牡馬", "ブリンカー(B)",
-    ]
-    for c in text_cols:
-        if c in df_all.columns:
-            df_all[c] = df_all[c].apply(norm_text)
-        else:
-            df_all[c] = ""
+def compute_v24_analysis(df_raw: pd.DataFrame, split_date: str = "20260531") -> Tuple[pd.DataFrame, pd.DataFrame]:
+    race_df, df = analyze_race_sd_df(df_raw, split_date=split_date)
 
-    df_all["race_id"] = df_all["日付"] + "_" + df_all["場所R"]
-
-    num_cols = [
-        "馬番", "単勝人気順位", "距離差", "前馬体重", "前走相手次走馬券内",
-        "F指数", "F指数順位", "S指数", "S指数順位",
-        "ARMS指数", "ARMS指数順位", "TUA指数", "TUA指数順位",
-        "Fup2指数", "Fup2指数順位", "坂路調指数", "坂路調順位",
-        "コース連指数", "コース連順位", "血統連指数", "血統連順位",
-        "バランス指数", "バランス順位", "時計血指数", "時計血順位",
-    ]
-    for c in num_cols:
-        if c in df_all.columns:
-            df_all[c] = pd.to_numeric(df_all[c].apply(norm_text), errors="coerce")
-        else:
-            df_all[c] = np.nan
-
-    # --- 1) レース統計量（出走予定全馬から算出：取消除外前・順位繰上げ禁止） ---
-    race_rows = []
-    race_stat_map: Dict[str, dict] = {}
-    for rid, grp in df_all.groupby("race_id", sort=False):
-        fv = grp["F指数"].dropna().values
-        av = grp["ARMS指数"].dropna().values
-        tv = grp["TUA指数"].dropna().values
-        fs = np.sort(fv)[::-1]
-
-        f_sd = float(np.std(fs, ddof=0)) if len(fs) > 0 else np.nan
-        f_diff12 = float(fs[0] - fs[1]) if len(fs) >= 2 else np.nan
-        a_sd = float(np.std(av, ddof=0)) if len(av) > 0 else np.nan
-        t_sd = float(np.std(tv, ddof=0)) if len(tv) > 0 else np.nan
-        f_mean = float(np.mean(fs)) if len(fs) > 0 else np.nan
-        k20 = max(1, math.ceil(len(fs) * 0.20)) if len(fs) > 0 else 1
-        f_top20_th = float(fs[k20 - 1]) if len(fs) > 0 else np.inf
-
-        f1_set = set(grp[grp["F指数順位"] == 1]["馬番"].dropna())
-        a1_set = set(grp[grp["ARMS指数順位"] == 1]["馬番"].dropna())
-        fup1_set = set(grp[grp["Fup2指数順位"] == 1]["馬番"].dropna())
-        fa_agree = len(f1_set & a1_set) > 0
-        ffup_agree = len(f1_set & fup1_set) > 0
-
-        # V2.4 レース信頼度ランク判定
-        if (fa_agree or ffup_agree) and pd.notna(a_sd) and a_sd >= 24.75:
-            rel_rank = "S級"
-        elif pd.notna(a_sd) and a_sd >= 24.75 and ((pd.notna(f_diff12) and f_diff12 >= 3.0) or (pd.notna(t_sd) and t_sd >= 49.25)):
-            rel_rank = "A級"
-        elif pd.notna(a_sd) and a_sd < 17.62 and pd.notna(f_sd) and f_sd < 14.69 and (not fa_agree):
-            rel_rank = "D級"
-        elif pd.notna(a_sd) and a_sd < 21.56 and pd.notna(f_diff12) and f_diff12 <= 2.0:
-            rel_rank = "C級"
-        else:
-            rel_rank = "B級"
-
-        asym_arms = pd.notna(f_sd) and pd.notna(a_sd) and (f_sd < 14.69) and (a_sd >= 24.75)
-
-        info = {
-            "race_id": rid,
-            "日付": grp["日付"].iloc[0],
-            "場所R": grp["場所R"].iloc[0],
-            "レースクラス": grp["レースクラス"].iloc[0],
-            "距離": grp["距離"].iloc[0],
-            "予定頭数": len(grp),
-            "F_sd": round(f_sd, 2) if pd.notna(f_sd) else np.nan,
-            "F_diff12": round(f_diff12, 1) if pd.notna(f_diff12) else np.nan,
-            "ARMS_sd": round(a_sd, 2) if pd.notna(a_sd) else np.nan,
-            "TUA_sd": round(t_sd, 2) if pd.notna(t_sd) else np.nan,
-            "F_mean": round(f_mean, 2) if pd.notna(f_mean) else np.nan,
-            "F_top20_th": f_top20_th,
-            "F1_ARMS1一致": fa_agree,
-            "F1_Fup1一致": ffup_agree,
-            "非対称ARMS戦": asym_arms,
-            "信頼度ランク": rel_rank,
-        }
-        race_rows.append(info)
-        race_stat_map[rid] = info
-
-    race_df = pd.DataFrame(race_rows)
-
-    # --- 2) 出走馬データ前処理（取消馬 '消'/'除' を除外、発走前指数順位は維持） ---
-    df = df_all[~df_all["結果着順"].isin(["消", "除"])].copy().reset_index(drop=True)
     df["前走着順_num"] = df["前走着順"].apply(parse_first_int)
     df["騎手区分"] = df["前走騎手・今走騎手"].apply(parse_jockey_status)
     cls_res = df["レースクラス"].apply(classify_class)
@@ -361,12 +438,7 @@ def compute_v24_analysis(df_raw: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFra
     df["距離帯"] = df["距離"].apply(detect_dist_band)
     df["開催場"] = df["場所R"].apply(lambda s: re.sub(r"\d+", "", s))
 
-    df["予定頭数"] = [race_stat_map[r]["予定頭数"] for r in df["race_id"]]
-    df["F_sd"] = [race_stat_map[r]["F_sd"] for r in df["race_id"]]
-    df["ARMS_sd"] = [race_stat_map[r]["ARMS_sd"] for r in df["race_id"]]
-    df["信頼度ランク"] = [race_stat_map[r]["信頼度ランク"] for r in df["race_id"]]
-    df["非対称ARMS戦"] = [race_stat_map[r]["非対称ARMS戦"] for r in df["race_id"]]
-    df["F要件C"] = [pd.notna(f) and f >= race_stat_map[r]["F_top20_th"] for f, r in zip(df["F指数"], df["race_id"])]
+    df["F要件C"] = df["F指数"].notna() & (df["F指数"] >= df["F_top20_th"])
     df["F要件数"] = (df["F指数"] >= 66).astype(int) + (df["F指数順位"] <= 3).astype(int) + df["F要件C"].astype(int)
     df["F3要件"] = df["F要件数"].map({3: "S", 2: "A", 1: "B", 0: "-"})
     df["推定枠"] = [estimate_waku(u, n) for u, n in zip(df["馬番"], df["予定頭数"])]
@@ -375,7 +447,6 @@ def compute_v24_analysis(df_raw: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFra
     df["同馬番騎手"] = (same_jockey_cnt >= 2) & (df["騎手"] != "")
     df["印リスト"] = df["印(C,N,Z,M)"].apply(extract_marks)
 
-    # --- 3) V2.4 排他・差分ブースト加点エンジン ---
     scores_v24 = []
     badges_v24 = []
     cross_hits = []
@@ -664,7 +735,7 @@ def build_ticket_pack(race_horses: pd.DataFrame) -> Dict[str, str]:
 
 
 # ==============================================================================
-# 3. Streamlit UI（GitHubリポジトリ内のCSVプルダウン選択 ＋ ローカルアップロード両対応）
+# 4. Streamlit UI（リポジトリCSV自動検出 ＋ ローカルアップロード両対応）
 # ==============================================================================
 st.title("🏇 競馬全指数・標準偏差・クロス特注アナライザー V2.4")
 st.caption("V2.3既存ロジック＋ノートブック間クロス特注（排他差分ブースト）＋単回100%超え『🔥勝負レース』厳選版")
@@ -806,12 +877,17 @@ with tab1:
 
         fg, bg, desc = RELIABILITY_META[r_info["信頼度ランク"]]
         shobu_banner = f"<br/><b style='color:#b91c1c;'>🔥 勝負レース該当：{r_info['勝負レース理由']}</b>" if r_info["勝負レース該当"] else ""
+        f_sd_disp = f"{r_info['F_sd']:.2f} ({r_info['F_sd_cat']})" if pd.notna(r_info["F_sd"]) else "-"
+        a_sd_disp = f"{r_info['ARMS_sd']:.2f} ({r_info['ARMS_sd_cat']})" if pd.notna(r_info["ARMS_sd"]) else "-"
+        t_sd_disp = f"{r_info['TUA_sd']:.2f} ({r_info['TUA_sd_cat']})" if pd.notna(r_info["TUA_sd"]) else "-"
+        diff12_disp = f"{r_info['F_diff12']:.1f}" if pd.notna(r_info["F_diff12"]) else "-"
+
         st.markdown(
             f"""
             <div style="padding:12px 16px; border-left:6px solid {fg}; background:{bg}; border-radius:6px; margin-bottom:12px;">
-                <b style="color:{fg}; font-size:1.1rem;">【{r_info['信頼度ランク']}】 {r_info['場所R']} {r_info['レースクラス']} ({r_info['距離']} / {int(r_info['予定頭数'])}頭)</b><br/>
+                <b style="color:{fg}; font-size:1.1rem;">【{r_info['信頼度ランク']}】 {r_info['場所R']} {r_info['レースクラス']} ({r_info['距離']} / 予定{int(r_info['予定頭数'])}頭)</b><br/>
                 <span>{desc}</span>{shobu_banner}<br/>
-                <small>F_SD: <b>{r_info['F_sd']}</b> (1-2位差: {r_info['F_diff12']}) ｜ ARMS_SD: <b>{r_info['ARMS_sd']}</b> ｜ TUA_SD: <b>{r_info['TUA_sd']}</b></small>
+                <small>F_SD: <b>{f_sd_disp}</b> (1-2位差: {diff12_disp}) ｜ ARMS_SD: <b>{a_sd_disp}</b> ｜ TUA_SD: <b>{t_sd_disp}</b></small>
             </div>
             """,
             unsafe_allow_html=True,
