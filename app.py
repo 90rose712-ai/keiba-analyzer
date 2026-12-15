@@ -1,8 +1,9 @@
 import io
 import math
+import os
 import re
 import unicodedata
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -14,6 +15,8 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded",
 )
+
+APP_DIR = os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else os.getcwd()
 
 # ==============================================================================
 # 1. 共通ユーティリティ
@@ -28,6 +31,12 @@ def parse_first_int(v):
     s = norm_text(v)
     m = re.search(r"-?\d+", s)
     return int(m.group()) if m else np.nan
+
+
+def parse_first_float(v):
+    s = norm_text(v)
+    m = re.search(r"-?\d+(?:\.\d+)?", s)
+    return float(m.group()) if m else np.nan
 
 
 def extract_marks(val) -> List[str]:
@@ -119,7 +128,7 @@ def estimate_waku(umaban, headcount) -> int:
 
 def classify_sakaro_lap(f2, f1) -> str:
     """
-    坂路調教専用：終い2F・1Fの加速/減速6分類
+    坂路調教専用：終い2F・1Fの加速/減速6分類（ウッド調教には適用しない）
     - A1: 終い1Fのみ12秒台の加速
     - B1: 終い2Fのみ12秒台の減速
     - A2: 終い2F・1Fともに12秒台の加速
@@ -152,7 +161,7 @@ def classify_sakaro_lap(f2, f1) -> str:
     return "-"
 
 
-def read_uploaded_csv(file_bytes: bytes) -> pd.DataFrame:
+def read_csv_bytes(file_bytes: bytes) -> pd.DataFrame:
     for enc in ("utf-8-sig", "cp932", "shift_jis", "utf-8"):
         try:
             df = pd.read_csv(io.BytesIO(file_bytes), encoding=enc, dtype=str)
@@ -161,6 +170,81 @@ def read_uploaded_csv(file_bytes: bytes) -> pd.DataFrame:
         except Exception:
             continue
     raise ValueError("CSVの文字コードを自動判定できませんでした（UTF-8またはCP932で保存してください）。")
+
+
+def read_csv_path(filepath: str) -> pd.DataFrame:
+    with open(filepath, "rb") as f:
+        return read_csv_bytes(f.read())
+
+
+def scan_repo_csvs(base_dir: str) -> Tuple[List[str], List[str], List[str]]:
+    """
+    GitHubリポジトリ（app.py と同じフォルダ）内のCSVファイルを自動検出し、
+    1) 全指数統合CSV候補（最新順）
+    2) 坂路調教CSV候補
+    3) ウッド調教CSV候補
+    に分類して返す。
+    """
+    if not os.path.isdir(base_dir):
+        return [], [], []
+    all_csv = [
+        fn for fn in os.listdir(base_dir)
+        if os.path.isfile(os.path.join(base_dir, fn)) and fn.lower().endswith(".csv")
+    ]
+    all_csv.sort(key=lambda fn: (os.path.getmtime(os.path.join(base_dir, fn)), fn), reverse=True)
+
+    sakaro_csvs = [fn for fn in all_csv if "坂路" in fn]
+    wood_csvs = [fn for fn in all_csv if "ウッド" in fn]
+    main_csvs = [
+        fn for fn in all_csv
+        if ("坂路" not in fn) and ("ウッド" not in fn) and (not fn.startswith("v24_"))
+    ]
+    return main_csvs, sakaro_csvs, wood_csvs
+
+
+def parse_training_df(tr_df: pd.DataFrame, is_sakaro: bool) -> Dict[str, str]:
+    """
+    坂路CSV / ウッドCSV から馬名ごとの調教要約を生成する。
+    ・坂路：6分類（A1〜A3/B1〜B3）＋4F-2F-1F時計
+    ・ウッド：時計表示のみ（A1〜A3は付けない）
+    """
+    cols = tr_df.columns.tolist()
+    name_col = next((c for c in cols if "馬名" in c), None)
+    if not name_col:
+        return {}
+
+    f4_col = next((c for c in cols if re.search(r"(4F|Lap4|全体)", c, re.I)), None)
+    f2_col = next((c for c in cols if re.search(r"(2F|Lap2)", c, re.I) and "1" not in c), None)
+    f1_col = next((c for c in cols if re.search(r"(1F|Lap1|終い|ラスト)", c, re.I) and "2" not in c), None)
+
+    res: Dict[str, str] = {}
+    for _, r in tr_df.iterrows():
+        hname = norm_text(r.get(name_col, ""))
+        if not hname or hname in res:
+            continue
+        v4 = parse_first_float(r[f4_col]) if f4_col else np.nan
+        v2 = parse_first_float(r[f2_col]) if f2_col else np.nan
+        v1 = parse_first_float(r[f1_col]) if f1_col else np.nan
+
+        if is_sakaro:
+            cls6 = classify_sakaro_lap(v2, v1)
+            t_parts = []
+            if pd.notna(v4):
+                t_parts.append(f"{v4:.1f}")
+            if pd.notna(v2) and pd.notna(v1):
+                t_parts.append(f"({v2:.1f}-{v1:.1f})")
+            elif pd.notna(v1):
+                t_parts.append(f"(終{v1:.1f})")
+            t_str = "".join(t_parts)
+            res[hname] = f"{cls6} {t_str}".strip() if cls6 != "-" else (t_str if t_str else "-")
+        else:
+            t_parts = []
+            if pd.notna(v4):
+                t_parts.append(f"{v4:.1f}")
+            if pd.notna(v1):
+                t_parts.append(f"終{v1:.1f}")
+            res[hname] = "/".join(t_parts) if t_parts else "有"
+    return res
 
 
 # ==============================================================================
@@ -580,30 +664,61 @@ def build_ticket_pack(race_horses: pd.DataFrame) -> Dict[str, str]:
 
 
 # ==============================================================================
-# 3. Streamlit UI（メイン画面トップに拡張子制限なしのアップローダーを配置）
+# 3. Streamlit UI（GitHubリポジトリ内のCSVプルダウン選択 ＋ ローカルアップロード両対応）
 # ==============================================================================
 st.title("🏇 競馬全指数・標準偏差・クロス特注アナライザー V2.4")
 st.caption("V2.3既存ロジック＋ノートブック間クロス特注（排他差分ブースト）＋単回100%超え『🔥勝負レース』厳選版")
 
-# メイン画面の最上部にファイル選択エリアを配置（大文字 .CSV やスマホ環境でも確実に選択可能）
-with st.expander("📂 CSVファイルの読み込み（ここをクリック / ドラッグ＆ドロップ）", expanded=True):
-    up_col1, up_col2 = st.columns(2)
-    with up_col1:
-        main_files = st.file_uploader(
-            "① 全指数統合CSV（複数選択可・.csv/.CSV両対応）",
-            type=None,
-            accept_multiple_files=True,
-            key="main_csv_uploader",
-        )
-    with up_col2:
-        sakaro_file = st.file_uploader(
-            "② 任意：坂路調教CSV（A1〜A3 / B1〜B3判定）",
-            type=None,
-            accept_multiple_files=False,
-            key="sakaro_csv_uploader",
-        )
+repo_main_csvs, repo_sakaro_csvs, repo_wood_csvs = scan_repo_csvs(APP_DIR)
 
 with st.sidebar:
+    st.header("📂 データ選択（リポジトリ / アップロード）")
+
+    source_modes = []
+    if repo_main_csvs:
+        source_modes.append("📁 リポジトリ内のCSVから選択")
+    source_modes.append("📤 PC / スマホからCSVアップロード")
+
+    source_mode = st.radio("読み込み方法", source_modes, index=0)
+
+    raw_df: Optional[pd.DataFrame] = None
+    active_file_label = ""
+
+    if source_mode == "📁 リポジトリ内のCSVから選択" and repo_main_csvs:
+        sel_repo_file = st.selectbox(
+            "全指数統合CSVを選択",
+            repo_main_csvs,
+            index=0,
+            help="GitHubリポジトリ直下にあるCSVを自動検出しています。",
+        )
+        raw_df = read_csv_path(os.path.join(APP_DIR, sel_repo_file))
+        active_file_label = sel_repo_file
+    else:
+        up_files = st.file_uploader(
+            "全指数統合CSVを選択（複数可）",
+            type=None,
+            accept_multiple_files=True,
+        )
+        if up_files:
+            dfs = [read_csv_bytes(f.getvalue()) for f in up_files]
+            raw_df = pd.concat(dfs, ignore_index=True)
+            active_file_label = ", ".join(f.name for f in up_files)
+
+    # 調教CSV（リポジトリ内の 出馬表_坂路.csv / 出馬表_ウッド.csv 自動検出 ＋ 手動アップロード）
+    st.divider()
+    st.subheader("🐎 調教CSV連携（坂路6分類 / ウッド）")
+    use_repo_training = st.checkbox(
+        "リポジトリ内の調教CSVを自動連携",
+        value=True,
+        disabled=(len(repo_sakaro_csvs) == 0 and len(repo_wood_csvs) == 0),
+    )
+    if use_repo_training and (repo_sakaro_csvs or repo_wood_csvs):
+        detected_tr = repo_sakaro_csvs + repo_wood_csvs
+        st.caption(f"検出済み: {', '.join(detected_tr)}")
+
+    up_sakaro = st.file_uploader("任意：坂路CSVを上書きアップロード", type=None)
+
+    st.divider()
     st.subheader("🎯 ワンクリック勝負レース厳選")
     only_shobu = st.checkbox(
         "🔥 単回100%超え『勝負レース』のみ抽出",
@@ -621,54 +736,43 @@ with st.sidebar:
     only_cross = st.checkbox("クロス特注バッジ保有馬がいるレースのみ", value=False)
     only_asym = st.checkbox("🔄非対称ARMS戦（F低SD×ARMS高SD）のみ", value=False)
 
-if not main_files:
-    st.info("上の **「① 全指数統合CSV」** からCSVファイル（例：`1213 当日全指数統合.csv` など）を選択してください。")
-    st.markdown(
-        """
-        ### V2.4（勝負レース厳選モード搭載版）の主な特徴
-        * **🔥 単回100%超え『勝負レース』ワンクリック抽出**
-          1. **3大特注軸**（`💣ダ食×TUA3` / `🏆継続Fup×F-A+` / `👑F72×ダ8枠`）：実証 単回 **114.9%**
-          2. **🔄非対称ARMS1軸**（`F低SD<14.69 × ARMS高SD>=24.75` のARMS1位）：実証 単回 **111.8%**
-          3. **S・A級 × クロス特注軸**：実証 単回 **103.9%** / 複回 **92.1%**
-        * **既存V2.3とけんかしない排他・差分ブースト設計**：全4,566Rで勝率・連対率・3着内率・単回・複回すべて改善。
-        """
-    )
+if raw_df is None:
+    st.info("左のサイドバーから **全指数統合CSV** を選択またはアップロードしてください。")
     st.stop()
 
-# 複数CSVにも対応して結合読み込み
-dfs_loaded = []
-for f_obj in main_files:
-    try:
-        dfs_loaded.append(read_uploaded_csv(f_obj.getvalue()))
-    except Exception as e:
-        st.error(f"ファイル `{f_obj.name}` の読み込みに失敗しました: {e}")
-
-if not dfs_loaded:
-    st.stop()
-
-raw_df = pd.concat(dfs_loaded, ignore_index=True)
 race_df, horse_df = compute_v24_analysis(raw_df)
 
-# 任意の坂路CSVマージ
-if sakaro_file is not None:
-    try:
-        sk_df = read_uploaded_csv(sakaro_file.getvalue())
-        name_col = next((c for c in sk_df.columns if "馬名" in c), None)
-        f2_col = next((c for c in sk_df.columns if ("2F" in c or "Lap2" in c) and "1" not in c), None)
-        f1_col = next((c for c in sk_df.columns if ("1F" in c or "Lap1" in c) and "2" not in c), None)
-        if name_col and f2_col and f1_col:
-            sk_df["馬名_key"] = sk_df[name_col].apply(norm_text)
-            sk_df["坂路6分類"] = [
-                classify_sakaro_lap(pd.to_numeric(a, errors="coerce"), pd.to_numeric(b, errors="coerce"))
-                for a, b in zip(sk_df[f2_col], sk_df[f1_col])
-            ]
-            sk_map = sk_df.drop_duplicates("馬名_key").set_index("馬名_key")["坂路6分類"].to_dict()
-            horse_df["坂路6分類"] = horse_df["馬名"].map(sk_map).fillna("-")
-    except Exception as e:
-        st.warning(f"坂路CSVの読み込みをスキップしました: {e}")
+# --- 坂路CSV / ウッドCSV のマージ ---
+sakaro_map: Dict[str, str] = {}
+wood_map: Dict[str, str] = {}
 
+if up_sakaro is not None:
+    try:
+        sakaro_map = parse_training_df(read_csv_bytes(up_sakaro.getvalue()), is_sakaro=True)
+    except Exception as e:
+        st.sidebar.warning(f"坂路CSV読み込みエラー: {e}")
+elif use_repo_training and repo_sakaro_csvs:
+    try:
+        sakaro_map = parse_training_df(read_csv_path(os.path.join(APP_DIR, repo_sakaro_csvs[0])), is_sakaro=True)
+    except Exception:
+        pass
+
+if use_repo_training and repo_wood_csvs:
+    try:
+        wood_map = parse_training_df(read_csv_path(os.path.join(APP_DIR, repo_wood_csvs[0])), is_sakaro=False)
+    except Exception:
+        pass
+
+if sakaro_map:
+    horse_df["坂路調教(6分類)"] = horse_df["馬名"].map(sakaro_map).fillna("-")
+if wood_map:
+    horse_df["ウッド時計"] = horse_df["馬名"].map(wood_map).fillna("-")
+
+# 開催日選択
 dates = sorted(race_df["日付"].unique(), reverse=True)
 sel_date = st.sidebar.selectbox("開催日を選択", dates, index=0)
+
+st.caption(f"📄 読込中ファイル: **{active_file_label}** ｜ 開催日: **{sel_date}**")
 
 rdf_day = race_df[race_df["日付"] == sel_date].copy()
 rdf_view = rdf_day[rdf_day["信頼度ランク"].isin(sel_ranks)].copy()
@@ -723,11 +827,10 @@ with tab1:
         st.subheader("📊 出走馬 V2.4 評価一覧（スコア順）")
         disp_cols = [
             "スコア順位", "馬番", "推定枠", "馬名", "V24スコア", "特注バッジ",
+            "坂路調教(6分類)", "ウッド時計",
             "F3要件", "F指数", "F指数順位", "S指数順位", "ARMS指数", "ARMS指数順位",
             "TUA指数", "TUA指数順位", "Fup2指数", "騎手", "騎手区分", "単勝人気順位",
         ]
-        if "坂路6分類" in sub_h.columns:
-            disp_cols.insert(6, "坂路6分類")
         disp_cols = [c for c in disp_cols if c in sub_h.columns]
         st.dataframe(sub_h[disp_cols], use_container_width=True, hide_index=True)
 
@@ -746,7 +849,8 @@ with tab2:
     st.subheader(f"📋 {sel_date} 全クロス特注バッジ保有馬リスト")
     cross_df = horse_df[(horse_df["日付"] == sel_date) & (horse_df["クロス特注該当"])].copy()
     if len(cross_df) > 0:
-        c_cols = ["場所R", "信頼度ランク", "馬番", "馬名", "スコア順位", "V24スコア", "特注バッジ", "F指数", "ARMS指数", "TUA指数", "Fup2指数", "単勝人気順位"]
+        c_cols = ["場所R", "信頼度ランク", "馬番", "馬名", "スコア順位", "V24スコア", "特注バッジ", "坂路調教(6分類)", "F指数", "ARMS指数", "TUA指数", "Fup2指数", "単勝人気順位"]
+        c_cols = [c for c in c_cols if c in cross_df.columns]
         st.dataframe(cross_df[c_cols], use_container_width=True, hide_index=True)
         csv_bytes = cross_df[c_cols].to_csv(index=False, encoding="utf-8-sig").encode("utf-8-sig")
         st.download_button("📥 クロス特注馬リストをCSVダウンロード", data=csv_bytes, file_name=f"v24_cross_special_{sel_date}.csv", mime="text/csv")
