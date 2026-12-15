@@ -12,6 +12,7 @@ st.set_page_config(
     page_title="競馬全指数・標準偏差・クロス特注アナライザー V2.4",
     page_icon="🏇",
     layout="wide",
+    initial_sidebar_state="expanded",
 )
 
 # ==============================================================================
@@ -427,7 +428,6 @@ def compute_v24_analysis(df_raw: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFra
             sc += 15
 
         # === B. V2.4 排他・差分ブースト（既存とけんかしない新クロス特注層） ===
-        # 1) F指数判定系統（排他階層＋差分）
         if f72:
             f_pts = 55
             if f72_gt and (trk == "ダ") and (waku == 8):
@@ -454,7 +454,6 @@ def compute_v24_analysis(df_raw: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFra
         elif f_req == 2:
             sc += 15
 
-        # 2) ARMS120 / TUA190 系統＋ダートTUA×Fup67差分（AT重複時は減衰）
         if arm120 and pd.notna(t_v) and t_v >= 190:
             sc += 25
         elif arm120:
@@ -469,7 +468,6 @@ def compute_v24_analysis(df_raw: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFra
             bdg.append("🎯ダTUA×Fup67")
             has_cross = True
 
-        # 3) FUP2継続・テン乗り系統（排他昇格／単体テン乗りは抑制）
         if fup_keizoku:
             k_pts = 65 if pop == 1 else 60
             if f_req >= 2:
@@ -489,7 +487,6 @@ def compute_v24_analysis(df_raw: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFra
             else:
                 sc += 8
 
-        # 4) ダートで食う系統（排他階層：上限70pt）
         if dirt_s_base:
             d_pts = 50 if (cls_lv >= 1) else 35
             if t_r <= 3:
@@ -505,7 +502,6 @@ def compute_v24_analysis(df_raw: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFra
                 bdg.append("ダ食(S1外480+)")
             sc += min(d_pts, 70)
 
-        # 5) V2.4 SD非対称逆転ブースト（F低SD<14.69 × ARMS高SD>=24.75 → ARMS1位）
         if row["非対称ARMS戦"] and (a_r == 1):
             sc += 22
             bdg.append("🔄非対称ARMS1")
@@ -524,14 +520,12 @@ def compute_v24_analysis(df_raw: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFra
     df["三大特注該当"] = top3_special_hits
     df["非対称ARMS1該当"] = asym_arms1_hits
 
-    # レース内スコア順位（同点時はF指数→ARMS指数優先）
     df = df.sort_values(
         ["race_id", "V24スコア", "F指数", "ARMS指数"],
         ascending=[True, False, False, False],
     ).reset_index(drop=True)
     df["スコア順位"] = df.groupby("race_id").cumcount() + 1
 
-    # レーステーブルにトップ馬情報・勝負レース判定を付与
     top_summary = (
         df.groupby("race_id")
         .agg(
@@ -548,7 +542,6 @@ def compute_v24_analysis(df_raw: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFra
     )
     race_df = race_df.merge(top_summary, on="race_id", how="left")
 
-    # 単回100%超え「🔥勝負レース」判定
     shobu_flags = []
     shobu_reasons = []
     for r in race_df.to_dict("records"):
@@ -587,17 +580,30 @@ def build_ticket_pack(race_horses: pd.DataFrame) -> Dict[str, str]:
 
 
 # ==============================================================================
-# 3. Streamlit UI
+# 3. Streamlit UI（メイン画面トップに拡張子制限なしのアップローダーを配置）
 # ==============================================================================
 st.title("🏇 競馬全指数・標準偏差・クロス特注アナライザー V2.4")
 st.caption("V2.3既存ロジック＋ノートブック間クロス特注（排他差分ブースト）＋単回100%超え『🔥勝負レース』厳選版")
 
-with st.sidebar:
-    st.header("📂 データ読み込み")
-    main_file = st.file_uploader("全指数統合CSV（当日または全期間）", type=["csv"])
-    sakaro_file = st.file_uploader("任意：坂路調教CSV（A1〜A3 / B1〜B3判定）", type=["csv"])
+# メイン画面の最上部にファイル選択エリアを配置（大文字 .CSV やスマホ環境でも確実に選択可能）
+with st.expander("📂 CSVファイルの読み込み（ここをクリック / ドラッグ＆ドロップ）", expanded=True):
+    up_col1, up_col2 = st.columns(2)
+    with up_col1:
+        main_files = st.file_uploader(
+            "① 全指数統合CSV（複数選択可・.csv/.CSV両対応）",
+            type=None,
+            accept_multiple_files=True,
+            key="main_csv_uploader",
+        )
+    with up_col2:
+        sakaro_file = st.file_uploader(
+            "② 任意：坂路調教CSV（A1〜A3 / B1〜B3判定）",
+            type=None,
+            accept_multiple_files=False,
+            key="sakaro_csv_uploader",
+        )
 
-    st.divider()
+with st.sidebar:
     st.subheader("🎯 ワンクリック勝負レース厳選")
     only_shobu = st.checkbox(
         "🔥 単回100%超え『勝負レース』のみ抽出",
@@ -615,8 +621,8 @@ with st.sidebar:
     only_cross = st.checkbox("クロス特注バッジ保有馬がいるレースのみ", value=False)
     only_asym = st.checkbox("🔄非対称ARMS戦（F低SD×ARMS高SD）のみ", value=False)
 
-if main_file is None:
-    st.info("左のサイドバーから **全指数統合CSV**（例：`1213 当日全指数統合.csv` など）をアップロードしてください。")
+if not main_files:
+    st.info("上の **「① 全指数統合CSV」** からCSVファイル（例：`1213 当日全指数統合.csv` など）を選択してください。")
     st.markdown(
         """
         ### V2.4（勝負レース厳選モード搭載版）の主な特徴
@@ -629,7 +635,18 @@ if main_file is None:
     )
     st.stop()
 
-raw_df = read_uploaded_csv(main_file.getvalue())
+# 複数CSVにも対応して結合読み込み
+dfs_loaded = []
+for f_obj in main_files:
+    try:
+        dfs_loaded.append(read_uploaded_csv(f_obj.getvalue()))
+    except Exception as e:
+        st.error(f"ファイル `{f_obj.name}` の読み込みに失敗しました: {e}")
+
+if not dfs_loaded:
+    st.stop()
+
+raw_df = pd.concat(dfs_loaded, ignore_index=True)
 race_df, horse_df = compute_v24_analysis(raw_df)
 
 # 任意の坂路CSVマージ
@@ -648,7 +665,7 @@ if sakaro_file is not None:
             sk_map = sk_df.drop_duplicates("馬名_key").set_index("馬名_key")["坂路6分類"].to_dict()
             horse_df["坂路6分類"] = horse_df["馬名"].map(sk_map).fillna("-")
     except Exception as e:
-        st.sidebar.warning(f"坂路CSVの読み込みをスキップしました: {e}")
+        st.warning(f"坂路CSVの読み込みをスキップしました: {e}")
 
 dates = sorted(race_df["日付"].unique(), reverse=True)
 sel_date = st.sidebar.selectbox("開催日を選択", dates, index=0)
