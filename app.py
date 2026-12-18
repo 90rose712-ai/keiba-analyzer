@@ -10,10 +10,11 @@ import pandas as pd
 import streamlit as st
 
 # ==============================================================================
-# 競馬予想10 クッション値Vr 完全統合Webアプリケーション【V2.6 危険馬判定搭載版】
+# 競馬予想10 クッション値Vr 完全統合Webアプリケーション【V2.6 ボタンUI＆指数抽出搭載版】
 # - V2.3 スマホ最適化UI完全固定（キーボード立ち上がり防止・バッジ縦潰れ防止）
 # - GitHub内統合CSVの日付降順ソート＆最新ファイル自動初期ロード（38/42/46列全対応）
-# - 『📊 レース別』『🎫 馬券パック』両タブからのレース選択＆完全双方向同期
+# - 開催場頭文字ボタン＋1〜12Rボタン常時表示（『📊 レース別』『🎫 馬券パック』完全双方向同期）
+# - サイドバー下部：主要5指数（F / Fup2 / ARMS / TUA / S）1〜3位抽出フィルター
 # - V2.5 再集計動的スコア＆8大新特注バッジ完全搭載
 # - V2.6 危険馬警告バッジ＆減点スコアリング・買い目パック自動除外搭載
 # - V2.6 動画「3つの罠（12頭換算・1発除外単回・勝数チェック）」準拠種牡馬フィルター
@@ -26,7 +27,7 @@ st.set_page_config(
 )
 
 # ==============================================================================
-# V2.3 スマホ最適化UI CSS（完全固定＋V2.5/V2.6バッジスタイル）
+# V2.3 スマホ最適化UI CSS（完全固定＋V2.6ボタンUIスタイル）
 # ==============================================================================
 st.markdown(
     """
@@ -37,6 +38,22 @@ div[data-baseweb="select"] input {
     pointer-events: none !important;
     caret-color: transparent !important;
     user-select: none !important;
+}
+
+/* レース選択ボタンのコンパクト化（スマホ・PC両対応） */
+div.stButton > button {
+    padding: 0.28rem 0.4rem !important;
+    font-size: 13.5px !important;
+    font-weight: 800 !important;
+    min-height: 36px !important;
+    border-radius: 7px !important;
+    white-space: nowrap !important;
+}
+.selector-label {
+    font-size: 12.5px;
+    font-weight: bold;
+    color: #94a3b8;
+    margin: 4px 0 4px 2px;
 }
 
 /* 全体メトリクス・ヘッダー */
@@ -720,7 +737,7 @@ if st.session_state.get("last_loaded_source") != active_source_label:
 
 
 # ==============================================================================
-# データクレンジング & 全列柔軟マッピング（38列・42列・46列完全対応）
+# データクレンジング & 全列柔軟マッピング（38列・42列・46列・49列完全対応）
 # ==============================================================================
 def get_series(df, candidates, default_val=""):
     for col in candidates:
@@ -747,6 +764,7 @@ venue_dict = {
     '東': '東京', '中': '中山', '京': '京都', '阪': '阪神', '名': '中京',
     '小': '小倉', '新': '新潟', '福': '福島', '函': '函館', '札': '札幌'
 }
+venue_short_dict = {v: k for k, v in venue_dict.items()}
 
 def parse_basho_r(val):
     s = str(val).strip()
@@ -811,10 +829,10 @@ df_work['複勝順位'] = pd.to_numeric(get_series(df_work, ['複勝順位'], np
 df_work['断層直下'] = get_series(df_work, ['断層直下'], '').fillna('').astype(str).str.strip().isin(['1', 'True', 'true', '○', '●', '有', 'Yes'])
 
 c_horse_ser = get_series(df_work, ['C(馬)', 'C馬'], '').fillna('').astype(str).str.strip()
-gtv_mark_ser = get_series(df_work, ['印（C,N,Z,M）', '印', 'GTV印'], '').fillna('').astype(str).str.strip()
+gtv_mark_ser = get_series(df_work, ['印（C,N,Z,M）', '印(C,N,Z,M)', '印', 'GTV印'], '').fillna('').astype(str).str.strip()
 df_work['C馬フラグ'] = c_horse_ser
 df_work['GTV印'] = gtv_mark_ser
-df_work['ブリンカー'] = get_series(df_work, ['ブリンカー（B）', 'ブリンカー', 'B'], '').fillna('').astype(str).str.strip()
+df_work['ブリンカー'] = get_series(df_work, ['ブリンカー（B）', 'ブリンカー(B)', 'ブリンカー', 'B'], '').fillna('').astype(str).str.strip()
 df_work['前走相手掲示板'] = get_series(df_work, ['前走相手次走掲示板'], '').fillna('').astype(str).str.strip()
 df_work['前走相手馬券内'] = get_series(df_work, ['前走相手次走馬券内'], '').fillna('').astype(str).str.strip()
 df_work['クラス'] = get_series(df_work, ['レースクラス', 'クラス', '条件', 'レース名'], '').fillna('').astype(str).str.strip()
@@ -900,6 +918,39 @@ c_val = st.sidebar.number_input(
 )
 
 # ==============================================================================
+# ★ サイドバー下部：主要指数 1〜3位抽出フィルター
+# ==============================================================================
+st.sidebar.markdown("---")
+st.sidebar.markdown("### 🔍 主要指数 1〜3位抽出")
+st.sidebar.caption("チェックした指数の1〜3位該当馬のみ右側に表示")
+
+flt_f_top3 = st.sidebar.checkbox("F指数 (1〜3位)", value=False, key="flt_f_top3")
+flt_fup_top3 = st.sidebar.checkbox("Fup2 (1〜3位)", value=False, key="flt_fup_top3")
+flt_arm_top3 = st.sidebar.checkbox("ARMS指数 (1〜3位)", value=False, key="flt_arm_top3")
+flt_tua_top3 = st.sidebar.checkbox("TUA指数 (1〜3位)", value=False, key="flt_tua_top3")
+flt_s_top3 = st.sidebar.checkbox("S指数 (1〜3位)", value=False, key="flt_s_top3")
+
+flt_mode = st.sidebar.radio(
+    "抽出条件",
+    ["すべて満たす (AND)", "いずれか (OR)"],
+    index=0,
+    horizontal=True,
+    key="flt_top3_mode",
+)
+
+active_top3_filters = []
+if flt_f_top3:
+    active_top3_filters.append(("F指数1〜3位", "F順位"))
+if flt_fup_top3:
+    active_top3_filters.append(("Fup2 1〜3位", "Fup2順位"))
+if flt_arm_top3:
+    active_top3_filters.append(("ARMS1〜3位", "ARM順位"))
+if flt_tua_top3:
+    active_top3_filters.append(("TUA1〜3位", "TUA順位"))
+if flt_s_top3:
+    active_top3_filters.append(("S指数1〜3位", "S順位"))
+
+# ==============================================================================
 # ★ V2.6 危険馬警告バッジ＆減点スコアリングエンジン
 # ==============================================================================
 def evaluate_danger_horse_v26(row):
@@ -921,38 +972,32 @@ def evaluate_danger_horse_v26(row):
     place_rk = row['複勝順位']
     is_under_fault = bool(row['断層直下'])
 
-    # 1. ⚠️人気F陥落 (-20)
     if pop <= 3 and (f_val < 60.0 or f_rk >= 6):
         danger_badges.append("<span class='badge-cushion-danger'>⚠️人気F陥落</span>")
         penalty -= 20.0
         danger_reasons.append("人気1〜3位×F60未満/6位以下(-20pt)")
 
-    # 2. ⚠️Fup不振×低F (-15)
     if 0 < fup_val <= 3 and f_rk >= 6:
         danger_badges.append("<span class='badge-cushion-danger'>⚠️Fup不振×低F</span>")
         penalty -= 15.0
         danger_reasons.append(f"Fup{fup_val}点×F{f_rk}位(-15pt)")
 
-    # 3. ⚠️ルメ木村Fup低 (-20)
     if ('ルメール' in jockey) and ('木村' in trainer) and (0 < fup_val <= 4):
         danger_badges.append("<span class='badge-cushion-danger'>⚠️ルメ木村Fup低</span>")
         penalty -= 20.0
         danger_reasons.append(f"ルメール×木村×Fup{fup_val}点(-20pt)")
 
-    # 4. ⚠️矢作A2未達 (-10) ※キャリア列があり6戦目以下、かつA2でない場合
     if ('矢作' in trainer) and ('新馬' not in cls_str) and ('未勝利' not in cls_str):
         if pd.notna(career) and float(career) <= 6 and lap_type != 'A2':
             danger_badges.append("<span class='badge-danger-yellow'>⚠️矢作A2未達</span>")
             penalty -= 10.0
             danger_reasons.append(f"矢作1勝上×キャリア{int(career)}戦(-10pt)")
 
-    # 5. ⚠️減速ラップ(B) (-10)
     if lap_type in ('B1', 'B2', 'B3'):
         danger_badges.append("<span class='badge-danger-yellow'>⚠️減速ラップ(B)</span>")
         penalty -= 10.0
         danger_reasons.append(f"坂路減速ラップ{lap_type}(-10pt)")
 
-    # 6. ⚠️オッズ乖離 (-15)
     eff_win_rk = float(win_rk) if pd.notna(win_rk) else float(pop)
     eff_place_rk = float(place_rk) if pd.notna(place_rk) else eff_win_rk
     if is_under_fault or (eff_win_rk <= 3 and eff_place_rk - eff_win_rk >= 3):
@@ -960,13 +1005,11 @@ def evaluate_danger_horse_v26(row):
         penalty -= 15.0
         danger_reasons.append("単複乖離/断層直下(-15pt)")
 
-    # 7. ⚠️テンFup低 (-10)
     if is_ten and (0 < fup_val <= 3) and (f_val < 65.0):
         danger_badges.append("<span class='badge-danger-yellow'>⚠️テンFup低</span>")
         penalty -= 10.0
         danger_reasons.append(f"テン乗り×Fup{fup_val}点×F{f_val:.0f}(-10pt)")
 
-    # 総合危険度ランク判定
     if penalty <= -35.0:
         danger_level = "激危険（完全消し）"
         danger_short = "激危険"
@@ -1100,7 +1143,7 @@ def evaluate_horse_v26(row):
         score += 18.0
         reasons.append("芝→ダ替わり×TUA上位(+18pt)")
 
-    # 2. Fup2単体評価（検証済み：4点以上＝加点／3点以下＝減点の軸として信頼）
+    # 2. Fup2単体評価（検証済み：4点以上＝加点／3点以下＝減点）
     if fup_val in [1, 2] and (not is_sss) and f_val < 65.0:
         score -= 18.0
         reasons.append(f"Fup{fup_val}点地雷減点(-18pt)")
@@ -1246,8 +1289,7 @@ def evaluate_horse_v26(row):
         badges.append("<span class='badge-v25-emerald'>🏟️コース巧者</span>")
         reasons.append(f"🏟️実証コース巧者({course_sire_detail}+15pt)")
 
-    # 6. ★ V2.6 動画「3つの罠」フィルター検証済み種牡馬ルール
-    # 本物候補（12頭換算＆1発除外単回＆勝数クリア）
+    # 6. V2.6 動画「3つの罠」フィルター検証済み種牡馬ルール
     if (track == 'ダ') and (sire == 'グレーターロンドン'):
         score += 14.0
         badges.append("<span class='badge-v25-emerald'>✅検証本物:ダ×Gロンドン</span>")
@@ -1260,12 +1302,10 @@ def evaluate_horse_v26(row):
         score += 12.0
         badges.append("<span class='badge-v25-emerald'>✅検証本物:短縮芝×サートゥル</span>")
         reasons.append("短縮・芝×サートゥルナーリア(1発除外単回99.6%+12pt)")
-    # 減点候補（換算3着内25%割れ・低回収）
     elif (track == '芝') and pd.notna(dd) and (dd > 0) and (sire == 'キタサンブラック'):
         score -= 10.0
         badges.append("<span class='badge-danger-yellow'>⚠️延長芝×キタサン</span>")
         reasons.append("延長・芝×キタサンブラック(換算3着内24.9%/単46.2%-10pt)")
-    # 参考（少母数・1発依存の穴スパイス扱い：加点せずバッジのみ表示）
     elif (
         ((track == 'ダ') and pd.notna(dd) and (dd < 0) and (sire in ['ディスクリートキャット', 'ダノンレジェンド']))
         or ((track == 'ダ') and pd.notna(dd) and (dd > 0) and (sire == 'サートゥルナーリア'))
@@ -1370,7 +1410,6 @@ def evaluate_horse_v26(row):
         if c_badge:
             badges.append(c_badge)
 
-    # ★ V2.6 危険馬警告バッジ＆減点スコアリング統合
     danger_res = evaluate_danger_horse_v26(row)
     score += danger_res['danger_score']
     if danger_res['danger_badges_html']:
@@ -1420,7 +1459,7 @@ eval_df = df_work.apply(evaluate_horse_v26, axis=1)
 df_work = pd.concat([df_work, eval_df], axis=1)
 
 # ==============================================================================
-# ★ レース選択状態の初期化＆双方向同期ヘルパー（📊 レース別 ⇄ 🎫 馬券パック）
+# ★ レース選択状態の初期化＆ボタン式セレクター（パターンB：場ボタン＋1〜12Rボタン）
 # ==============================================================================
 if st.session_state.get("sync_venue") not in cur_venues:
     st.session_state["sync_venue"] = cur_venues[0]
@@ -1431,37 +1470,63 @@ def get_race_options_for_venue(venue_name):
     opts = {}
     for _, r_row in races_meta.iterrows():
         r_horses = df_work[df_work['race_uid'] == r_row['race_uid']]
-        is_bonus = bool(((r_horses['F順位'] <= 3) & (r_horses['ARM順位'] <= 3) & (r_horses['TUA順位'] <= 3)).sum() >= 3)
-        f1_val = r_horses[r_horses['F順位'] == 1]['F'].values[0] if (r_horses['F順位'] == 1).any() else 0
-        v25_hits = int(r_horses['is_v25_special'].sum())
-        if is_bonus:
-            tag = "👑ボーナス"
-        elif f1_val >= 65:
-            tag = "🎯F65主役"
-        elif v25_hits >= 2:
-            tag = "🔥V2.5特注"
-        else:
-            tag = "⚖️標準"
-        opts[r_row['race_uid']] = f"{tag} {r_row['R番号']}R ({r_row['track']}{r_row['dist']}m) [{len(r_horses)}頭]"
+        opts[r_row['race_uid']] = f"{r_row['race_uid']} ({r_row['track']}{r_row['dist']}m) [{len(r_horses)}頭]"
     return opts
 
 init_race_opts = get_race_options_for_venue(st.session_state["sync_venue"])
 if st.session_state.get("sync_race_uid") not in init_race_opts:
     st.session_state["sync_race_uid"] = list(init_race_opts.keys())[0]
 
-def on_change_tab1():
-    new_v = st.session_state["venue_sel_tab1"]
-    st.session_state["sync_venue"] = new_v
-    opts = get_race_options_for_venue(new_v)
-    cur_r = st.session_state.get("race_sel_tab1")
-    st.session_state["sync_race_uid"] = cur_r if cur_r in opts else list(opts.keys())[0]
 
-def on_change_tab2():
-    new_v = st.session_state["venue_sel_tab2"]
-    st.session_state["sync_venue"] = new_v
-    opts = get_race_options_for_venue(new_v)
-    cur_r = st.session_state.get("race_sel_tab2")
-    st.session_state["sync_race_uid"] = cur_r if cur_r in opts else list(opts.keys())[0]
+def render_button_race_selector(tab_key):
+    """
+    パターンB：
+    開催場： [ 中 ]  [ 阪 ]  [ 名 ]
+    レース： [中1] [中2] [中3] [中4] [中5] [中6]
+             [中7] [中8] [中9] [中10][中11][中12]
+    """
+    cur_v = st.session_state["sync_venue"]
+    cur_r = st.session_state["sync_race_uid"]
+
+    # 1段目：開催場頭文字ボタン
+    st.markdown("<div class='selector-label'>🏟️ 開催場</div>", unsafe_allow_html=True)
+    v_cols = st.columns(max(len(cur_venues), 3))
+    for i, v_name in enumerate(cur_venues):
+        v_short = venue_short_dict.get(v_name, v_name[0])
+        is_sel_v = (v_name == cur_v)
+        if v_cols[i].button(
+            v_short,
+            key=f"btn_v_{tab_key}_{v_name}",
+            type="primary" if is_sel_v else "secondary",
+            use_container_width=True,
+        ):
+            st.session_state["sync_venue"] = v_name
+            new_opts = get_race_options_for_venue(v_name)
+            st.session_state["sync_race_uid"] = list(new_opts.keys())[0]
+            st.rerun()
+
+    # 2段目：対象レースボタン（6列×2段）
+    opts = get_race_options_for_venue(cur_v)
+    r_keys = list(opts.keys())
+    cur_label = opts.get(cur_r, cur_r)
+    st.markdown(f"<div class='selector-label'>🏁 レース選択（現在: {cur_label}）</div>", unsafe_allow_html=True)
+
+    for row_start in range(0, len(r_keys), 6):
+        chunk = r_keys[row_start : row_start + 6]
+        r_cols = st.columns(6)
+        for j, r_uid in enumerate(chunk):
+            is_sel_r = (r_uid == cur_r)
+            if r_cols[j].button(
+                r_uid,
+                key=f"btn_r_{tab_key}_{r_uid}",
+                type="primary" if is_sel_r else "secondary",
+                use_container_width=True,
+            ):
+                st.session_state["sync_race_uid"] = r_uid
+                st.rerun()
+
+    return opts
+
 
 # ==============================================================================
 # メイン画面上部ステータスバッジ
@@ -1482,13 +1547,11 @@ st.markdown(
 def analyze_race_and_tickets_v26(race_df):
     r_sorted = race_df.sort_values(['v25_score', 'F', 'ARM'], ascending=[False, False, False]).copy()
 
-    # ★ 激危険（-35pt以下）は買い目パックから自動除外
     auto_excluded_df = r_sorted[r_sorted['is_extreme_danger']].copy()
     r_eligible = r_sorted[~r_sorted['is_extreme_danger']].copy()
     if r_eligible.empty:
         r_eligible = r_sorted.copy()
 
-    # 危険（-20〜-34pt）も軸・2列目から原則除外
     r_axis_safe = r_eligible[~r_eligible['is_danger_or_worse']].copy()
     if r_axis_safe.empty:
         r_axis_safe = r_eligible.copy()
@@ -1511,7 +1574,6 @@ def analyze_race_and_tickets_v26(race_df):
         grade_label = "C級"
         grade_desc = "大混戦・見送りまたはワイド・単勝ピンポイント狙い"
 
-    # ◎ 本命選定（黄信号以下を優先回避）
     r_honmei_pool = r_axis_safe[~r_axis_safe['is_yellow_or_worse']]
     if r_honmei_pool.empty:
         r_honmei_pool = r_axis_safe
@@ -1533,7 +1595,6 @@ def analyze_race_and_tickets_v26(race_df):
 
     win_u = int(pick_win['馬番'])
 
-    # ◯ 対抗選定
     rem_df = r_axis_safe[r_axis_safe['馬番'] != win_u]
     if rem_df.empty:
         rem_df = r_eligible[r_eligible['馬番'] != win_u]
@@ -1545,7 +1606,6 @@ def analyze_race_and_tickets_v26(race_df):
         pick_axis = f_top3.iloc[0] if not f_top3.empty else (rem_df.iloc[0] if not rem_df.empty else pick_win)
     axis_u = int(pick_axis['馬番'])
 
-    # 🔥 特注紐穴選定（激危険・危険を除外）
     himo_pool = r_axis_safe[
         (r_axis_safe['馬番'] != win_u)
         & (r_axis_safe['馬番'] != axis_u)
@@ -1560,11 +1620,9 @@ def analyze_race_and_tickets_v26(race_df):
         ]
     pick_himo = himo_pool.iloc[0] if not himo_pool.empty else (rem_df.iloc[1] if len(rem_df) >= 2 else None)
 
-    # ⚠️ 危険な人気馬（減点スコア最下位または地雷/クッション危険）
     danger_pool = r_sorted[r_sorted['is_danger_or_worse'] | r_sorted['is_fup1_trap'] | r_sorted['is_cushion_danger']].sort_values('danger_score')
     pick_danger = danger_pool.iloc[0] if not danger_pool.empty else None
 
-    # 1列目・2列目（黄信号以下は2列目にも原則入れない）
     rec_c1 = [win_u]
     rec_c2 = [win_u, axis_u] if axis_u != win_u else [win_u]
 
@@ -1595,7 +1653,6 @@ def analyze_race_and_tickets_v26(race_df):
             if iu not in rec_c2:
                 rec_c2.append(iu)
 
-    # 3列目：激危険(-35以下)は除外、危険(-20〜-34)は原則除外、黄信号(-10〜-19)は押さえとして許可
     rec_c3 = list(rec_c2)
     if pick_himo is not None and int(pick_himo['馬番']) not in rec_c3:
         rec_c3.append(int(pick_himo['馬番']))
@@ -1668,28 +1725,7 @@ tab_race, tab_ticket, tab_special = st.tabs(["📊 レース別", "🎫 馬券�
 # TAB 1: 📊 レース別
 # ------------------------------------------------------------------------------
 with tab_race:
-    col_v1, col_r1 = st.columns([1, 2])
-    with col_v1:
-        v_idx1 = cur_venues.index(st.session_state["sync_venue"])
-        st.selectbox(
-            "🏟️ 開催場",
-            options=cur_venues,
-            index=v_idx1,
-            key="venue_sel_tab1",
-            on_change=on_change_tab1,
-        )
-    with col_r1:
-        opts1 = get_race_options_for_venue(st.session_state["sync_venue"])
-        r_keys1 = list(opts1.keys())
-        r_idx1 = r_keys1.index(st.session_state["sync_race_uid"]) if st.session_state["sync_race_uid"] in r_keys1 else 0
-        st.selectbox(
-            "🏁 対象レース",
-            options=r_keys1,
-            index=r_idx1,
-            format_func=lambda x: opts1[x],
-            key="race_sel_tab1",
-            on_change=on_change_tab1,
-        )
+    opts1 = render_button_race_selector("tab1")
 
     cur_race_uid = st.session_state["sync_race_uid"]
     race_df = df_work[df_work['race_uid'] == cur_race_uid].copy()
@@ -1736,6 +1772,18 @@ with tab_race:
     )
 
     disp_df = race_df.copy()
+
+    # ★ サイドバー主要指数1〜3位フィルター適用
+    if active_top3_filters:
+        masks = [(disp_df[rk_col] <= 3) for _, rk_col in active_top3_filters]
+        if flt_mode == "すべて満たす (AND)":
+            combined_mask = np.logical_and.reduce(masks)
+        else:
+            combined_mask = np.logical_or.reduce(masks)
+        disp_df = disp_df[combined_mask].copy()
+        flt_names = " / ".join(lbl for lbl, _ in active_top3_filters)
+        st.info(f"🔍 **主要指数1〜3位抽出中**（{flt_mode}）: {flt_names} → **該当 {len(disp_df)}頭 / 全{len(race_df)}頭**")
+
     if sort_opt == 'V2.5総合スコア順':
         disp_df = disp_df.sort_values(['v25_score', 'F', 'ARM'], ascending=[False, False, False])
     elif sort_opt == '馬番順':
@@ -1754,6 +1802,9 @@ with tab_race:
         disp_df = disp_df.sort_values(['コース連順位', 'コース連'], ascending=[True, False])
     elif sort_opt == '血統連動順':
         disp_df = disp_df.sort_values(['血統連順位', '血統連'], ascending=[True, False])
+
+    if disp_df.empty:
+        st.warning("選択した主要指数1〜3位条件に該当する馬がいません。左側サイドバーのチェック条件を緩めてください。")
 
     for _, h in disp_df.iterrows():
         u_no = int(h['馬番'])
@@ -1806,31 +1857,10 @@ with tab_race:
         )
 
 # ------------------------------------------------------------------------------
-# TAB 2: 🎫 馬券パック（激危険馬の自動除外付き）
+# TAB 2: 🎫 馬券パック（ボタン式レース選択＆激危険馬の自動除外付き）
 # ------------------------------------------------------------------------------
 with tab_ticket:
-    col_v2, col_r2 = st.columns([1, 2])
-    with col_v2:
-        v_idx2 = cur_venues.index(st.session_state["sync_venue"])
-        st.selectbox(
-            "🏟️ 開催場（馬券パック）",
-            options=cur_venues,
-            index=v_idx2,
-            key="venue_sel_tab2",
-            on_change=on_change_tab2,
-        )
-    with col_r2:
-        opts2 = get_race_options_for_venue(st.session_state["sync_venue"])
-        r_keys2 = list(opts2.keys())
-        r_idx2 = r_keys2.index(st.session_state["sync_race_uid"]) if st.session_state["sync_race_uid"] in r_keys2 else 0
-        st.selectbox(
-            "🏁 対象レース（馬券パック）",
-            options=r_keys2,
-            index=r_idx2,
-            format_func=lambda x: opts2[x],
-            key="race_sel_tab2",
-            on_change=on_change_tab2,
-        )
+    opts2 = render_button_race_selector("tab2")
 
     cur_race_uid_t = st.session_state["sync_race_uid"]
     race_df_t = df_work[df_work['race_uid'] == cur_race_uid_t].copy()
@@ -1848,7 +1878,6 @@ with tab_ticket:
         f"📌 **適用ロジック**: **{res_t['mode_name']}**"
     )
 
-    # 激危険(-35pt以下)の自動除外通知
     if not res_t['auto_excluded_df'].empty:
         excl_list = " / ".join(
             f"{int(r['馬番'])}番 {r['馬名']} ({int(r['danger_score'])}pt)"
