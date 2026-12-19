@@ -10,10 +10,10 @@ import pandas as pd
 import streamlit as st
 
 # ==============================================================================
-# 競馬予想10 クッション値Vr 完全統合Webアプリケーション【V2.6 ボタンUI＆指数抽出搭載版】
+# 競馬予想10 クッション値Vr 完全統合Webアプリケーション【V2.6 コンパクトボタンUI版】
 # - V2.3 スマホ最適化UI完全固定（キーボード立ち上がり防止・バッジ縦潰れ防止）
-# - GitHub内統合CSVの日付降順ソート＆最新ファイル自動初期ロード（38/42/46列全対応）
-# - 開催場頭文字ボタン＋1〜12Rボタン常時表示（『📊 レース別』『🎫 馬券パック』完全双方向同期）
+# - GitHub内統合CSVの日付降順ソート＆最新ファイル自動初期ロード（38/42/46/49列全対応）
+# - 開催場頭文字ボタン＋1〜12Rボタン常時表示（スマホでも縦積みにならず極小6列固定）
 # - サイドバー下部：主要5指数（F / Fup2 / ARMS / TUA / S）1〜3位抽出フィルター
 # - V2.5 再集計動的スコア＆8大新特注バッジ完全搭載
 # - V2.6 危険馬警告バッジ＆減点スコアリング・買い目パック自動除外搭載
@@ -27,7 +27,7 @@ st.set_page_config(
 )
 
 # ==============================================================================
-# V2.3 スマホ最適化UI CSS（完全固定＋V2.6ボタンUIスタイル）
+# V2.3 スマホ最適化UI CSS（完全固定＋V2.6コンパクトボタンUIスタイル）
 # ==============================================================================
 st.markdown(
     """
@@ -40,20 +40,45 @@ div[data-baseweb="select"] input {
     user-select: none !important;
 }
 
-/* レース選択ボタンのコンパクト化（スマホ・PC両対応） */
+/* ★ レース選択エリア：スマホでも縦積みにならず強制横並び＆極小コンパクト化 */
+div[data-testid="stHorizontalBlock"] {
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    gap: 4px !important;
+    margin-bottom: 4px !important;
+}
+div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
+    min-width: 0 !important;
+    width: auto !important;
+    flex: 1 1 0% !important;
+    padding: 0 !important;
+}
+div[data-testid="stHorizontalBlock"] div.stButton {
+    margin: 0 !important;
+}
 div.stButton > button {
-    padding: 0.28rem 0.4rem !important;
-    font-size: 13.5px !important;
+    padding: 0.08rem 0.15rem !important;
+    font-size: 12px !important;
     font-weight: 800 !important;
-    min-height: 36px !important;
-    border-radius: 7px !important;
+    min-height: 28px !important;
+    height: 28px !important;
+    line-height: 1.1 !important;
+    border-radius: 5px !important;
     white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+}
+div.stButton > button p {
+    font-size: 12px !important;
+    line-height: 1.1 !important;
+    margin: 0 !important;
 }
 .selector-label {
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: bold;
     color: #94a3b8;
-    margin: 4px 0 4px 2px;
+    margin: 2px 0 4px 2px;
+    line-height: 1.3;
 }
 
 /* 全体メトリクス・ヘッダー */
@@ -75,20 +100,21 @@ div.stButton > button {
     gap: 8px;
     background: linear-gradient(135deg, #1f2937 0%, #111827 100%);
     border: 1px solid #3b82f6;
-    padding: 6px 16px;
+    padding: 5px 14px;
     border-radius: 20px;
     color: #60a5fa;
-    font-size: 14px;
+    font-size: 13px;
     font-weight: bold;
-    margin-bottom: 12px;
+    margin-bottom: 8px;
 }
 
 /* レース判定バナー */
 .race-type-banner {
-    padding: 12px 16px;
+    padding: 10px 14px;
     border-radius: 8px;
-    margin-bottom: 14px;
-    font-size: 14.5px;
+    margin-top: 6px;
+    margin-bottom: 12px;
+    font-size: 14px;
     font-weight: bold;
     display: flex;
     align-items: center;
@@ -457,6 +483,19 @@ div.stButton > button {
 
 /* スマホ幅最適化 */
 @media (max-width: 768px) {
+    div[data-testid="stHorizontalBlock"] {
+        gap: 3px !important;
+        margin-bottom: 3px !important;
+    }
+    div.stButton > button {
+        padding: 0.05rem 0.1rem !important;
+        font-size: 11px !important;
+        min-height: 26px !important;
+        height: 26px !important;
+    }
+    div.stButton > button p {
+        font-size: 11px !important;
+    }
     .horse-card { padding: 12px 12px; }
     .horse-card-title { font-size: 16px; }
     .horse-card-list li { font-size: 12.8px; }
@@ -821,7 +860,6 @@ df_work['is_tennori'] = [
 df_work['騎手'] = jockey_raw_ser.apply(clean_name)
 df_work['種牡馬'] = get_series(df_work, ['種牡馬', '父'], '').fillna('').astype(str).apply(clean_name)
 
-# 任意拡張列（存在しない場合は安全にデフォルト処理）
 df_work['坂路分類'] = get_series(df_work, ['坂路分類', '坂路ラップ分類', 'ラップ分類'], '').fillna('').astype(str).str.strip()
 df_work['キャリア'] = pd.to_numeric(get_series(df_work, ['キャリア', '戦数', '出走数'], np.nan), errors='coerce')
 df_work['単勝順位'] = pd.to_numeric(get_series(df_work, ['単勝順位'], np.nan), errors='coerce')
@@ -1459,7 +1497,7 @@ eval_df = df_work.apply(evaluate_horse_v26, axis=1)
 df_work = pd.concat([df_work, eval_df], axis=1)
 
 # ==============================================================================
-# ★ レース選択状態の初期化＆ボタン式セレクター（パターンB：場ボタン＋1〜12Rボタン）
+# ★ レース選択状態の初期化＆コンパクトボタン式セレクター（スマホ完全横並び）
 # ==============================================================================
 if st.session_state.get("sync_venue") not in cur_venues:
     st.session_state["sync_venue"] = cur_venues[0]
@@ -1480,18 +1518,26 @@ if st.session_state.get("sync_race_uid") not in init_race_opts:
 
 def render_button_race_selector(tab_key):
     """
-    パターンB：
-    開催場： [ 中 ]  [ 阪 ]  [ 名 ]
-    レース： [中1] [中2] [中3] [中4] [中5] [中6]
-             [中7] [中8] [中9] [中10][中11][中12]
+    コンパクト6列グリッド固定（スマホでも縦積みにならず1画面上部に収まる）：
+    開催場： [ 名 ] [ 中 ] [ 阪 ]
+    レース： [名1] [名2] [名3] [名4] [名5] [名6]
+             [名7] [名8] [名9] [名10][名11][名12]
     """
     cur_v = st.session_state["sync_venue"]
     cur_r = st.session_state["sync_race_uid"]
+    opts = get_race_options_for_venue(cur_v)
+    r_keys = list(opts.keys())
+    cur_label = opts.get(cur_r, cur_r)
 
-    # 1段目：開催場頭文字ボタン
-    st.markdown("<div class='selector-label'>🏟️ 開催場</div>", unsafe_allow_html=True)
-    v_cols = st.columns(max(len(cur_venues), 3))
-    for i, v_name in enumerate(cur_venues):
+    # ラベルを1行に集約して縦スペースを節約
+    st.markdown(
+        f"<div class='selector-label'>🏟️ 開催場 / 🏁 現在: <span style='color:#f8fafc;'>{cur_label}</span></div>",
+        unsafe_allow_html=True,
+    )
+
+    # 1段目：開催場頭文字ボタン（レースボタンと同じ6列グリッドの左詰めで小さく揃える）
+    v_cols = st.columns(6)
+    for i, v_name in enumerate(cur_venues[:6]):
         v_short = venue_short_dict.get(v_name, v_name[0])
         is_sel_v = (v_name == cur_v)
         if v_cols[i].button(
@@ -1505,12 +1551,7 @@ def render_button_race_selector(tab_key):
             st.session_state["sync_race_uid"] = list(new_opts.keys())[0]
             st.rerun()
 
-    # 2段目：対象レースボタン（6列×2段）
-    opts = get_race_options_for_venue(cur_v)
-    r_keys = list(opts.keys())
-    cur_label = opts.get(cur_r, cur_r)
-    st.markdown(f"<div class='selector-label'>🏁 レース選択（現在: {cur_label}）</div>", unsafe_allow_html=True)
-
+    # 2〜3段目：対象レースボタン（6列×2段固定）
     for row_start in range(0, len(r_keys), 6):
         chunk = r_keys[row_start : row_start + 6]
         r_cols = st.columns(6)
@@ -1857,7 +1898,7 @@ with tab_race:
         )
 
 # ------------------------------------------------------------------------------
-# TAB 2: 🎫 馬券パック（ボタン式レース選択＆激危険馬の自動除外付き）
+# TAB 2: 🎫 馬券パック（コンパクトボタン式レース選択＆激危険馬の自動除外付き）
 # ------------------------------------------------------------------------------
 with tab_ticket:
     opts2 = render_button_race_selector("tab2")
