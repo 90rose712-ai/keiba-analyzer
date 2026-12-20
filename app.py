@@ -10,20 +10,22 @@ import pandas as pd
 import streamlit as st
 
 # ==============================================================================
-# 競馬予想10 クッション値Vr 完全統合Webアプリケーション【V2.6.1 危険馬精度改善＆コンパクトボタンUI版】
+# 競馬予想10 クッション値Vr 完全統合Webアプリケーション【V2.6.2 坂路減速ラップ最適化＆コンパクトボタンUI版】
 # - V2.3 スマホ最適化UI完全固定（キーボード立ち上がり防止・バッジ縦潰れ防止）
 # - GitHub内統合CSVの日付降順ソート＆最新ファイル自動初期ロード（38/42/46/49列全対応）
 # - 開催場頭文字ボタン＋1〜12Rボタン常時表示（スマホでも縦積みにならず極小6列固定）
 # - サイドバー下部：主要5指数（F / Fup2 / ARMS / TUA / S）1〜3位抽出フィルター
 # - V2.5 再集計動的スコア＆8大新特注バッジ完全搭載
-# - V2.6.1 全期間データ検証に基づく危険馬判定＆自動除外ロジック最適化
+# - V2.6.2 全期間データ検証に基づく危険馬判定＆自動除外ロジック最適化
 #   ① ⚠️人気F陥落は「F順位6位以下」のみに限定し-10pt（黄信号：軸回避・相手許可）へ適正化
 #   ② 1〜3番人気は危険判定でも3列目（連下）まで残し、2〜3着粘りの取りこぼしを防止
 #   ③ 激危険（完全自動除外）を「4番人気以下×減点-25pt以下」または「Fup2=1点(F65未満)」へ最適化
+# - V2.6.2 坂路減速ラップ(B1〜B3)の減点を適正化
+#   ④ 加速特化厩舎（杉山・矢作・松永幹）のみ⚠️減速ラップ(B)で-10pt減点、その他厩舎は参考バッジ(0pt)
 # ==============================================================================
 
 st.set_page_config(
-    page_title="競馬予想10 クッション値Vr - V2.6.1完成版システム",
+    page_title="競馬予想10 クッション値Vr - V2.6.2完成版システム",
     layout="wide",
     initial_sidebar_state="expanded",
 )
@@ -736,7 +738,7 @@ def read_csv_auto_encoding(file_source):
 # ==============================================================================
 # ★ サイドバー：統合CSV自動選択（日付新しい順・最新自動ロード）
 # ==============================================================================
-st.sidebar.markdown("### 📁 データソース設定（V2.6.1完成版）")
+st.sidebar.markdown("### 📁 データソース設定（V2.6.2完成版）")
 
 csv_files = discover_integrated_csvs()
 uploaded_file = st.sidebar.file_uploader("📤 CSV手動アップロード（任意）", type=["csv"])
@@ -991,7 +993,7 @@ if flt_s_top3:
     active_top3_filters.append(("S指数1〜3位", "S順位"))
 
 # ==============================================================================
-# ★ V2.6.1 危険馬警告バッジ＆減点スコアリングエンジン（全期間検証最適化）
+# ★ V2.6.2 危険馬警告バッジ＆減点スコアリングエンジン（全期間検証＋坂路減速適正化）
 # ==============================================================================
 def evaluate_danger_horse_v261(row, is_sss=False):
     danger_badges = []
@@ -1034,10 +1036,15 @@ def evaluate_danger_horse_v261(row, is_sss=False):
             penalty -= 10.0
             danger_reasons.append(f"矢作1勝上×キャリア{int(career)}戦(-10pt)")
 
+    # V2.6.2修正：坂路減速ラップ(B1〜B3)は加速特化厩舎のみ-10pt減点、その他厩舎は参考バッジのみ(0pt)
+    ACCEL_SPECIALIST_TRAINERS = ('杉山', '矢作', '松永幹')
     if lap_type in ('B1', 'B2', 'B3'):
-        danger_badges.append("<span class='badge-danger-yellow'>⚠️減速ラップ(B)</span>")
-        penalty -= 10.0
-        danger_reasons.append(f"坂路減速ラップ{lap_type}(-10pt)")
+        if any(t in trainer for t in ACCEL_SPECIALIST_TRAINERS):
+            danger_badges.append(f"<span class='badge-danger-yellow'>⚠️減速ラップ({lap_type})</span>")
+            penalty -= 10.0
+            danger_reasons.append(f"加速特化厩舎×坂路減速{lap_type}(-10pt)")
+        else:
+            danger_badges.append(f"<span class='badge-danger-ref'>ℹ️坂路減速({lap_type})</span>")
 
     eff_win_rk = float(win_rk) if pd.notna(win_rk) else float(pop)
     eff_place_rk = float(place_rk) if pd.notna(place_rk) else eff_win_rk
@@ -1087,7 +1094,7 @@ def evaluate_danger_horse_v261(row, is_sss=False):
 
 
 # ==============================================================================
-# ★ V2.5 + V2.6.1 再集計スコア＆特注・危険バッジ統合エンジン
+# ★ V2.5 + V2.6.2 再集計スコア＆特注・危険バッジ統合エンジン
 # ==============================================================================
 def get_second_arm_map(df_all):
     sec_map = {}
@@ -1582,12 +1589,12 @@ bin_name = get_current_cushion_bin_name(c_val)
 
 st.markdown(
     f"<div class='date-header-badge'>📅 データ: {active_source_label} | "
-    f"🏟️ {active_venue} 芝クッション値: {c_val:.1f} ({bin_name}: {band_str}) | V2.6.1 最適化危険馬判定稼働中</div>",
+    f"🏟️ {active_venue} 芝クッション値: {c_val:.1f} ({bin_name}: {band_str}) | V2.6.2 最適化危険馬判定稼働中</div>",
     unsafe_allow_html=True,
 )
 
 # ==============================================================================
-# V2.6.1 再構築ハイブリッド馬券パック生成エンジン
+# V2.6.2 再構築ハイブリッド馬券パック生成エンジン
 # - 激危険（4人気以下×-25pt以下 / Fup1×F65未満）は自動除外
 # - 1〜3番人気は危険(-20pt以下)でも軸からは外しつつ3列目（連下）まで残す
 # ==============================================================================
@@ -1824,7 +1831,7 @@ with tab_race:
 
     st.markdown(
         f"<div class='recom-panel-go'>"
-        f"<div class='recom-title-go'>📋 推奨馬ピックアップ（V2.6.1 最適化危険馬判定ロジック）</div>"
+        f"<div class='recom-title-go'>📋 推奨馬ピックアップ（V2.6.2 最適化危険馬判定ロジック）</div>"
         f"<div class='recom-row'>🥇 <strong>◎ 本命（1着狙い）</strong>: <span class='recom-val-num'>{int(pw['馬番'])}番 {pw['馬名']}</span>（総合: {pw['v25_score']:.1f}pt / F:{pw['F']:.0f}[{int(pw['F順位'])}位] / Fup:{int(pw['Fup2'])}点 / 枠{int(pw['枠番'])}）</div>"
         f"<div class='recom-row'>🛡️ <strong>◯ 対抗（連対軸）</strong>: <span class='recom-val-num'>{int(pa['馬番'])}番 {pa['馬名']}</span>（総合: {pa['v25_score']:.1f}pt / F:{pa['F']:.0f} / ARMS:{pa['ARM']:.0f}）</div>"
         f"<div class='recom-row'>💣 <strong>🔥 特注紐穴</strong>: <span class='recom-val-num'>{himo_text}</span></div>"
@@ -1833,7 +1840,7 @@ with tab_race:
         unsafe_allow_html=True,
     )
 
-    st.markdown("### 🐎 出走馬詳細カルテ（全11指数・V2.5特注・V2.6.1危険判定）")
+    st.markdown("### 🐎 出走馬詳細カルテ（全11指数・V2.5特注・V2.6.2危険判定）")
     sort_opt = st.selectbox(
         "🔄 カルテ並び替え",
         ['V2.5総合スコア順', '馬番順', 'F指数順', 'Fup点数順', 'ARMS指数順', 'TUA指数順', 'S指数順', 'コース連動順', '血統連動順'],
@@ -1975,7 +1982,7 @@ with tab_ticket:
 
     st.markdown(
         f"<div class='recom-panel-go'>"
-        f"<div class='recom-title-go'>🎫 V2.6.1ハイブリッド馬券パック（{opts2.get(cur_race_uid_t, cur_race_uid_t)}）</div>"
+        f"<div class='recom-title-go'>🎫 V2.6.2ハイブリッド馬券パック（{opts2.get(cur_race_uid_t, cur_race_uid_t)}）</div>"
         f"<div class='recom-block'><strong>🥇 単勝（本線）</strong>: <span class='recom-val-num'>{int(pw_t['馬番'])}番 {pw_t['馬名']}</span>（総合スコア: {pw_t['v25_score']:.1f}pt）</div>"
         f"<div class='recom-block'><strong>🎯 馬連・馬単（1〜4点）</strong>: 軸 <span class='recom-val-num'>{int(pw_t['馬番'])}番</span> → 相手 <span class='recom-val-num'>[{', '.join(str(x) for x in res_t['rec_c2'] if x != int(pw_t['馬番']))}]</span></div>"
         f"<div class='recom-block'><strong>🛡️ ワイド（堅実・穴抑え）</strong>: <span class='recom-val-num'>{wide_str}</span></div>"
@@ -2016,7 +2023,7 @@ with tab_ticket:
 # TAB 3: 🔍 V2.5特注一覧（全開催場・全レース横断抽出）
 # ------------------------------------------------------------------------------
 with tab_special:
-    st.markdown("### 🔍 本日のV2.5/V2.6.1 クロス＆特注馬・危険馬 横断ピックアップ")
+    st.markdown("### 🔍 本日のV2.5/V2.6.2 クロス＆特注馬・危険馬 横断ピックアップ")
 
     badge_filter = st.selectbox(
         "🏷️ カテゴリ絞り込み",
