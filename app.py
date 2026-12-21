@@ -10,26 +10,30 @@ import pandas as pd
 import streamlit as st
 
 # ==============================================================================
-# 競馬予想10 クッション値Vr 完全統合Webアプリケーション【V2.7 標準偏差・抜出シグナル統合＆コンパクトボタンUI版】
+# 競馬予想10 クッション値Vr 完全統合Webアプリケーション【V2.8 大枠特注5条件統合（S級125pt版）＆コンパクトボタンUI版】
 # - V2.3 スマホ最適化UI完全固定（キーボード立ち上がり防止・バッジ縦潰れ防止）
 # - GitHub内統合CSVの日付降順ソート＆最新ファイル自動初期ロード（38/42/46/49列全対応）
 # - 開催場頭文字ボタン＋1〜12Rボタン常時表示（スマホでも縦積みにならず極小6列固定）
 # - サイドバー下部：主要5指数（F / Fup2 / ARMS / TUA / S）1〜3位抽出フィルター
 # - V2.5 再集計動的スコア＆8大新特注バッジ完全搭載
-# - V2.7 全期間データ検証に基づく危険馬判定＆自動除外ロジック最適化
+# - V2.8 全期間データ検証に基づく危険馬判定＆自動除外ロジック最適化
 #   ① ⚠️人気F陥落は「F順位6位以下」のみに限定し-10pt（黄信号：軸回避・相手許可）へ適正化
 #   ② 1〜3番人気は危険判定でも3列目（連下）まで残し、2〜3着粘りの取りこぼしを防止
 #   ③ 激危険（完全自動除外）を「4番人気以下×減点-25pt以下」または「Fup2=1点(F65未満)」へ最適化
-# - V2.7 坂路減速ラップ(B1〜B3)の減点を適正化
+# - V2.8 坂路減速ラップ(B1〜B3)の減点を適正化
 #   ④ 加速特化厩舎（杉山・矢作・松永幹）のみ⚠️減速ラップ(B)で-10pt減点、その他厩舎は参考バッジ(0pt)
-# - V2.7 全期間検証（4,566R）で再現性確認済みの標準偏差・1-2位差シグナルを統合
+# - V2.8 全期間検証（4,566R）で再現性確認済みの標準偏差・1-2位差シグナルを統合
 #   ⑤ 抜出レース表示（F指数1位-2位差 ≧ 7pt / 11pt）をバナー＆F1位軸信頼度に反映
 #   ⑥ 中穴妙味シグナル（F母標準偏差 ≧ 16.5 × F1位が2〜3番人気）をバッジ＆加点表示
 #   ⑦ F団子警戒表示（14頭以上 × F母標準偏差 < 11.5）をバナー＆馬券パックで警告
+# - V2.8 時系列アウトオブサンプル検証（1,884R）で再現性確認済みの大枠構造ルールを統合（S級125pt版）
+#   ⑧ 大枠特注5条件（+12pt・重複上限+20pt）：芝×ARMS120+(1-3位) / 京都芝×ARMS1 / 芝〜1200×S1 / ダ1500-1600×TUA1 / 中京ダ×TUA1
+#   ⑨ 大枠地雷2条件（参考警告バッジのみ0pt）：ダ2100m+×TUA/ARMS1 / 芝〜1200×F1
+#   ⑩ S級グレード判定しきい値：S_GRADE_THRESHOLD = 125.0
 # ==============================================================================
 
 st.set_page_config(
-    page_title="競馬予想10 クッション値Vr - V2.7完成版システム",
+    page_title="競馬予想10 クッション値Vr - V2.8完成版システム",
     layout="wide",
     initial_sidebar_state="expanded",
 )
@@ -313,7 +317,7 @@ div.stButton > button p {
     border: 1px solid #fde68a;
 }
 
-/* 各種属性・指数・V2.4/V2.5/V2.6/V2.7クロスバッジ */
+/* 各種属性・指数・V2.4/V2.5/V2.6クロスバッジ */
 .badge-mark-gtv {
     display: inline-flex;
     align-items: center;
@@ -742,7 +746,7 @@ def read_csv_auto_encoding(file_source):
 # ==============================================================================
 # ★ サイドバー：統合CSV自動選択（日付新しい順・最新自動ロード）
 # ==============================================================================
-st.sidebar.markdown("### 📁 データソース設定（V2.7完成版）")
+st.sidebar.markdown("### 📁 データソース設定（V2.8完成版）")
 
 csv_files = discover_integrated_csvs()
 uploaded_file = st.sidebar.file_uploader("📤 CSV手動アップロード（任意）", type=["csv"])
@@ -997,7 +1001,7 @@ if flt_s_top3:
     active_top3_filters.append(("S指数1〜3位", "S順位"))
 
 # ==============================================================================
-# ★ V2.7 危険馬警告バッジ＆減点スコアリングエンジン（全期間検証＋坂路減速適正化）
+# ★ V2.8 危険馬警告バッジ＆減点スコアリングエンジン（全期間検証最適化）
 # ==============================================================================
 def evaluate_danger_horse_v261(row, is_sss=False):
     danger_badges = []
@@ -1040,7 +1044,7 @@ def evaluate_danger_horse_v261(row, is_sss=False):
             penalty -= 10.0
             danger_reasons.append(f"矢作1勝上×キャリア{int(career)}戦(-10pt)")
 
-    # V2.7修正：坂路減速ラップ(B1〜B3)は加速特化厩舎のみ-10pt減点、その他厩舎は参考バッジのみ(0pt)
+    # V2.8修正：坂路減速ラップ(B1〜B3)は加速特化厩舎のみ-10pt減点、その他厩舎は参考バッジのみ(0pt)
     ACCEL_SPECIALIST_TRAINERS = ('杉山', '矢作', '松永幹')
     if lap_type in ('B1', 'B2', 'B3'):
         if any(t in trainer for t in ACCEL_SPECIALIST_TRAINERS):
@@ -1098,7 +1102,7 @@ def evaluate_danger_horse_v261(row, is_sss=False):
 
 
 # ==============================================================================
-# ★ V2.5 + V2.7 再集計スコア＆特注・危険・標準偏差シグナル統合エンジン
+# ★ V2.5 + V2.8 再集計スコア＆特注・危険バッジ統合エンジン
 # ==============================================================================
 def get_second_arm_map(df_all):
     sec_map = {}
@@ -1110,7 +1114,7 @@ def get_second_arm_map(df_all):
 
 def get_race_f_stats_map(df_all):
     """
-    各レースのF指数母標準偏差(ddof=0)・1-2位差・出走予定頭数を算出（V2.7）
+    各レースのF指数母標準偏差(ddof=0)・1-2位差・出走予定頭数を算出（V2.8）
     """
     stats_map = {}
     for r_uid, grp in df_all.groupby('race_uid'):
@@ -1132,6 +1136,7 @@ def get_race_f_stats_map(df_all):
 
 second_arm_by_race = get_second_arm_map(df_work)
 race_f_stats_map = get_race_f_stats_map(df_work)
+S_GRADE_THRESHOLD = 125.0  # S級判定しきい値（調整あり: 130.0 / 調整なし: 125.0）
 TOP_SAME_NUM_JOCKEYS = {'岩田望来', '横山和生', '菅原明良', '嶋田純次', '岩田康誠'}
 
 
@@ -1496,7 +1501,7 @@ def evaluate_horse_v261(row):
         if c_badge:
             badges.append(c_badge)
 
-    # 7. ★ V2.7 レース内F標準偏差・1-2位差シグナル（全期間アウトオブサンプル検証済み）
+    # 7. ★ V2.8 レース内F標準偏差・1-2位差シグナル（全期間アウトオブサンプル検証済み）
     r_fstat = race_f_stats_map.get(r_uid, {'f_std': 0.0, 'f_diff12': 0.0, 'n_entry': 0})
     r_f_std = float(r_fstat['f_std'])
     r_f_diff12 = float(r_fstat['f_diff12'])
@@ -1523,6 +1528,40 @@ def evaluate_horse_v261(row):
             badges.append(f"<span class='badge-danger-yellow'>⚠️F団子警戒(SD{r_f_std:.1f})</span>")
             reasons.append(f"⚠️F団子警戒({r_n_entry}頭×SD{r_f_std:.1f}:単勝/1頭軸過信禁物)")
 
+    # 8. ★ V2.8 大枠構造ルール（時系列アウトオブサンプル検証済み：案A）
+    # 特注5条件（各+12pt・重複上限+20pt）／地雷2条件（参考警告バッジのみ0pt）
+    v28_pos_pt = 0.0
+    v28_pos_tags = []
+    if (track == '芝') and (arm_val >= 120.0) and (arm_rk <= 3):
+        v28_pos_pt += 12.0
+        v28_pos_tags.append("芝ARMS120+")
+    if (venue == '京都') and (track == '芝') and (arm_rk == 1):
+        v28_pos_pt += 12.0
+        v28_pos_tags.append("京都芝ARMS1")
+    if (track == '芝') and (dist <= 1200) and (s_rk == 1):
+        v28_pos_pt += 12.0
+        v28_pos_tags.append("芝短S1")
+    if (track == 'ダ') and (1500 <= dist <= 1600) and (tua_rk == 1):
+        v28_pos_pt += 12.0
+        v28_pos_tags.append("ダマイルTUA1")
+    if (venue == '中京') and (track == 'ダ') and (tua_rk == 1):
+        v28_pos_pt += 12.0
+        v28_pos_tags.append("中京ダTUA1")
+
+    if v28_pos_pt > 0.0:
+        v28_add = min(v28_pos_pt, 20.0)
+        score += v28_add
+        tag_joined = "・".join(v28_pos_tags)
+        badges.append(f"<span class='badge-v24-gold'>🌟大枠特注:{tag_joined}</span>")
+        reasons.append(f"🌟V2.8大枠特注({tag_joined}+{v28_add:.0f}pt)")
+
+    if (track == 'ダ') and (dist >= 2100) and ((tua_rk == 1) or (arm_rk == 1)):
+        badges.append("<span class='badge-danger-ref'>ℹ️ダ長距離TUA/ARMS過信注意</span>")
+        reasons.append("ℹ️参考警告:ダ2100m+×TUA/ARMS1位(減点なし0pt)")
+    if (track == '芝') and (dist <= 1200) and (f_rk == 1):
+        badges.append("<span class='badge-danger-ref'>ℹ️芝短距離F1過信注意</span>")
+        reasons.append("ℹ️参考警告:芝〜1200m×F1位(減点なし0pt)")
+
     danger_res = evaluate_danger_horse_v261(row, is_sss=is_sss)
     score += danger_res['danger_score']
     if danger_res['danger_badges_html']:
@@ -1537,7 +1576,7 @@ def evaluate_horse_v261(row):
             '🏆継続Fup', '🔥テンFup', '💣ダ食', '👑F72', '⚡F-S', '🎯ダTUA', '🔄非対称ARMS1', 'SSS級',
             '💎C馬×ARMS3', '🔮特注印N/M', '🧬種牡馬×指数特注', '🏟️コース巧者', '⚙️サブ指数連動',
             '📏芝大幅短縮', '🔄同馬番2戦目', '💣大穴黄金クロス', '✅検証本物',
-            '🚀F大抜出', '🚀F抜出', '💎中穴妙味'
+            '🚀F大抜出', '🚀F抜出', '💎中穴妙味', '🌟大枠特注'
         ]
     )
 
@@ -1650,12 +1689,12 @@ bin_name = get_current_cushion_bin_name(c_val)
 
 st.markdown(
     f"<div class='date-header-badge'>📅 データ: {active_source_label} | "
-    f"🏟️ {active_venue} 芝クッション値: {c_val:.1f} ({bin_name}: {band_str}) | V2.7 最適化危険馬判定稼働中</div>",
+    f"🏟️ {active_venue} 芝クッション値: {c_val:.1f} ({bin_name}: {band_str}) | V2.8 最適化危険馬判定稼働中</div>",
     unsafe_allow_html=True,
 )
 
 # ==============================================================================
-# V2.7 再構築ハイブリッド馬券パック生成エンジン
+# V2.8 再構築ハイブリッド馬券パック生成エンジン
 # - 激危険（4人気以下×-25pt以下 / Fup1×F65未満）は自動除外
 # - 1〜3番人気は危険(-20pt以下)でも軸からは外しつつ3列目（連下）まで残す
 # ==============================================================================
@@ -1678,7 +1717,7 @@ def analyze_race_and_tickets_v261(race_df):
     is_mode_a = not f65_horses.empty
 
     top_score = float(r_axis_safe.iloc[0]['v25_score']) if not r_axis_safe.empty else 0.0
-    if is_bonus_race or top_score >= 125.0:
+    if is_bonus_race or top_score >= S_GRADE_THRESHOLD:
         grade_label = "S級"
         grade_desc = "鉄板・超高期待値レース（迷わず勝負）"
     elif is_mode_a or top_score >= 95.0:
@@ -1813,7 +1852,7 @@ def analyze_race_and_tickets_v261(race_df):
         if u not in bet_marks:
             bet_marks[u] = "<span class='badge-mark-himo'>△ 連下</span>"
 
-    # V2.7 レース単位F標準偏差・1-2位差サマリー
+    # V2.8 レース単位F標準偏差・1-2位差サマリー
     r_uid_cur = str(race_df['race_uid'].iloc[0]) if not race_df.empty else ''
     r_fstat = race_f_stats_map.get(r_uid_cur, {'f_std': 0.0, 'f_diff12': 0.0, 'n_entry': len(race_df)})
     r_f_std = float(r_fstat['f_std'])
@@ -1930,7 +1969,7 @@ with tab_race:
 
     st.markdown(
         f"<div class='recom-panel-go'>"
-        f"<div class='recom-title-go'>📋 推奨馬ピックアップ（V2.7 最適化危険馬判定ロジック）</div>"
+        f"<div class='recom-title-go'>📋 推奨馬ピックアップ（V2.8 最適化危険馬判定ロジック）</div>"
         f"<div class='recom-row'>🥇 <strong>◎ 本命（1着狙い）</strong>: <span class='recom-val-num'>{int(pw['馬番'])}番 {pw['馬名']}</span>（総合: {pw['v25_score']:.1f}pt / F:{pw['F']:.0f}[{int(pw['F順位'])}位] / Fup:{int(pw['Fup2'])}点 / 枠{int(pw['枠番'])}）</div>"
         f"<div class='recom-row'>🛡️ <strong>◯ 対抗（連対軸）</strong>: <span class='recom-val-num'>{int(pa['馬番'])}番 {pa['馬名']}</span>（総合: {pa['v25_score']:.1f}pt / F:{pa['F']:.0f} / ARMS:{pa['ARM']:.0f}）</div>"
         f"<div class='recom-row'>💣 <strong>🔥 特注紐穴</strong>: <span class='recom-val-num'>{himo_text}</span></div>"
@@ -1939,7 +1978,7 @@ with tab_race:
         unsafe_allow_html=True,
     )
 
-    st.markdown("### 🐎 出走馬詳細カルテ（全11指数・V2.5特注・V2.7危険判定）")
+    st.markdown("### 🐎 出走馬詳細カルテ（全11指数・V2.5特注・V2.8危険判定）")
     sort_opt = st.selectbox(
         "🔄 カルテ並び替え",
         ['V2.5総合スコア順', '馬番順', 'F指数順', 'Fup点数順', 'ARMS指数順', 'TUA指数順', 'S指数順', 'コース連動順', '血統連動順'],
@@ -2089,7 +2128,7 @@ with tab_ticket:
 
     st.markdown(
         f"<div class='recom-panel-go'>"
-        f"<div class='recom-title-go'>🎫 V2.7ハイブリッド馬券パック（{opts2.get(cur_race_uid_t, cur_race_uid_t)}）</div>"
+        f"<div class='recom-title-go'>🎫 V2.8ハイブリッド馬券パック（{opts2.get(cur_race_uid_t, cur_race_uid_t)}）</div>"
         f"<div class='recom-block'><strong>🥇 単勝（本線）</strong>: <span class='recom-val-num'>{int(pw_t['馬番'])}番 {pw_t['馬名']}</span>（総合スコア: {pw_t['v25_score']:.1f}pt）</div>"
         f"<div class='recom-block'><strong>🎯 馬連・馬単（1〜4点）</strong>: 軸 <span class='recom-val-num'>{int(pw_t['馬番'])}番</span> → 相手 <span class='recom-val-num'>[{', '.join(str(x) for x in res_t['rec_c2'] if x != int(pw_t['馬番']))}]</span></div>"
         f"<div class='recom-block'><strong>🛡️ ワイド（堅実・穴抑え）</strong>: <span class='recom-val-num'>{wide_str}</span></div>"
@@ -2130,13 +2169,14 @@ with tab_ticket:
 # TAB 3: 🔍 V2.5特注一覧（全開催場・全レース横断抽出）
 # ------------------------------------------------------------------------------
 with tab_special:
-    st.markdown("### 🔍 本日のV2.5/V2.7 クロス＆特注馬・危険馬 横断ピックアップ")
+    st.markdown("### 🔍 本日のV2.5/V2.8 クロス＆特注馬・危険馬 横断ピックアップ")
 
     badge_filter = st.selectbox(
         "🏷️ カテゴリ絞り込み",
         [
             "すべて表示（特注全馬）",
-            "🚀 V2.7 抜出・中穴妙味（F差7+ / SD大×F1）",
+            "🌟 V2.8 大枠特注5条件（芝ARMS120+/芝短S1等）",
+            "🚀 V2.8 抜出・中穴妙味（F差7+ / SD大×F1）",
             "🚨 危険・激危険馬（完全消し・評価下げ）",
             "⚠️ 軸注意の1〜3番人気（黄信号以上）",
             "💎 C馬×ARMS3 / 🔮 特注印N/M",
@@ -2150,7 +2190,9 @@ with tab_special:
         key="v25_special_filter",
     )
 
-    if badge_filter == "🚀 V2.7 抜出・中穴妙味（F差7+ / SD大×F1）":
+    if badge_filter == "🌟 V2.8 大枠特注5条件（芝ARMS120+/芝短S1等）":
+        special_df = df_work[df_work['v25_badges_html'].str.contains('🌟大枠特注', na=False)].sort_values(['v25_score', 'F'], ascending=[False, False]).copy()
+    elif badge_filter == "🚀 V2.8 抜出・中穴妙味（F差7+ / SD大×F1）":
         special_df = df_work[df_work['v25_badges_html'].str.contains('🚀F大抜出|🚀F抜出|💎中穴妙味', na=False)].sort_values(['v25_score', 'F'], ascending=[False, False]).copy()
     elif badge_filter == "🚨 危険・激危険馬（完全消し・評価下げ）":
         special_df = df_work[df_work['is_danger_or_worse'] | df_work['is_extreme_danger']].sort_values(['is_extreme_danger', 'danger_score', '人気'], ascending=[False, True, True]).copy()
