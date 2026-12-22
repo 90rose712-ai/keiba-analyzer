@@ -8,9 +8,14 @@ import unicodedata
 import numpy as np
 import pandas as pd
 import streamlit as st
+try:
+    from sklearn.ensemble import HistGradientBoostingClassifier
+    HAS_SKLEARN = True
+except ImportError:
+    HAS_SKLEARN = False
 
 # ==============================================================================
-# 競馬予想10 クッション値Vr 完全統合Webアプリケーション【V2.9 特化種牡馬・ダTUA1免除・厳選ARMS/TUA特注パック統合版】
+# 競馬予想10 クッション値Vr 完全統合Webアプリケーション【V3.0 連続値AI(GBDT)×接戦度自動切替×厳選AT特注ハイブリッド版】
 # - V2.3 スマホ最適化UI完全固定（キーボード立ち上がり防止・バッジ縦潰れ防止）
 # - GitHub内統合CSVの日付降順ソート＆最新ファイル自動初期ロード（38/42/46/49列全対応）
 # - 開催場頭文字ボタン＋1〜12Rボタン常時表示（スマホでも縦積みにならず極小6列固定）
@@ -36,10 +41,14 @@ import streamlit as st
 #   ⑫ 芝ARMS120+(1-3位)×芝特化6種牡馬 / ダ(ARMS120+ or TUA190+ 1-3位)×ダート特化6種牡馬に+12pt加点
 #   ⑬ 厳選ARMS/TUA特注馬（ダートは2100m+＆前走馬体重439kg以下カット、芝は馬体重足切りなし）を強化pt≧18で抽出
 #   ⑭ 馬券パックタブにS1(特注1頭軸単勝・馬連流し)＆S2(F1/S1×特注クロス3連複)専用枠とFup役割ラベル(👑堅実軸/💣爆弾特注)を表示
+# - V3.0 連続値AI（HistGradientBoostingClassifier）＋接戦度自動切替＋単勝・馬連70%重視シンプル構成を完全統合
+#   ⑮ 全期間CSVから起動時に連続値AI（勝率・3着内率モデル）を自動学習＆キャッシュ（しきい値の崖を完全廃止）
+#   ⑯ AI 1位−2位の勝率差(gap12)で『🚀明確抜出(1頭軸勝負)』『⚖️標準』『⚠️接戦(見送り/W軸BOX)』を自動切替
+#   ⑰ AI上位4頭以内 × V2.9厳選AT特注を『🌟V3.0ハイブリッド特注』として強調＆単勝・馬連70%重視パックを表示
 # ==============================================================================
 
 st.set_page_config(
-    page_title="競馬予想10 クッション値Vr - V2.9完成版システム",
+    page_title="競馬予想10 クッション値Vr - V3.0完成版システム",
     layout="wide",
     initial_sidebar_state="expanded",
 )
@@ -499,6 +508,47 @@ div.stButton > button p {
 .val-sub-rank   { color: #083344; background-color: #38bdf8; font-weight: bold; padding: 1px 6px; border-radius: 4px; border: 1px solid #0284c7; }
 .val-normal     { color: #cbd5e1; font-weight: normal; }
 
+/* V3.0 連続値AI ピル・バナー */
+.score-pill-ai {
+    display: inline-flex;
+    align-items: center;
+    background: linear-gradient(135deg, #1e1b4b 0%, #312e81 100%);
+    color: #e0e7ff;
+    border: 1.5px solid #818cf8;
+    font-weight: 900;
+    font-size: 12.5px;
+    padding: 2px 9px;
+    border-radius: 12px;
+    white-space: nowrap;
+}
+.score-pill-ai-top {
+    display: inline-flex;
+    align-items: center;
+    background: linear-gradient(135deg, #b45309 0%, #f59e0b 100%);
+    color: #ffffff;
+    border: 1.5px solid #fde68a;
+    font-weight: 900;
+    font-size: 12.5px;
+    padding: 2px 9px;
+    border-radius: 12px;
+    white-space: nowrap;
+}
+.v30-panel {
+    background: linear-gradient(135deg, #0f172a 0%, #1e1b4b 100%);
+    border: 2px solid #818cf8;
+    border-radius: 10px;
+    padding: 16px 18px;
+    margin-bottom: 18px;
+}
+.v30-title {
+    font-size: 16px;
+    font-weight: bold;
+    color: #a5b4fc;
+    margin-bottom: 12px;
+    border-bottom: 1px solid #312e81;
+    padding-bottom: 6px;
+}
+
 /* スマホ幅最適化 */
 @media (max-width: 768px) {
     div[data-testid="stHorizontalBlock"] {
@@ -750,9 +800,198 @@ def read_csv_auto_encoding(file_source):
 
 
 # ==============================================================================
+# ★ V3.0 連続値AI（HistGradientBoostingClassifier）自動学習・特徴量・予測エンジン
+# ==============================================================================
+V30_IDX_COLS = [
+    'F', 'S', 'ARM', 'TUA', 'Fup2',
+    '坂路調', '坂路血', '時計血', 'コース連', '血統連', 'バランス'
+]
+V30_SHIBA_TOP_SIRES = {'フィエールマン', 'ダノンプレミアム', 'コントレイル', 'レイデオロ', 'ロードカナロア', 'アルアイン'}
+V30_DIRT_TOP_SIRES  = {'ドレフォン', 'クリソベリル', 'ダノンレジェンド', 'ルヴァンスレーヴ', 'ナダル', 'キタサンブラック'}
+
+
+def discover_training_csvs(all_csvs):
+    """学習用（結果着順あり・全期間）CSVを優先順位付きでリスト化"""
+    def train_sort_key(p):
+        bn = os.path.basename(p)
+        is_master = 2 if ('全期間' in bn or '年間進行形' in bn) else (1 if '結果' in bn else 0)
+        try:
+            fsize = os.path.getsize(p)
+        except Exception:
+            fsize = 0
+        return (is_master, fsize, bn)
+    return sorted(all_csvs, key=train_sort_key, reverse=True)
+
+
+def build_v30_feature_matrix(df_in, train_medians=None):
+    """
+    V3.0連続値AI用の特徴量DataFrameを生成（しきい値の崖ゼロ・レース内Zスコア＆1位差）
+    """
+    d = pd.DataFrame(index=df_in.index)
+    r_uid = df_in['race_uid'].astype(str)
+    if '日付_str' in df_in.columns:
+        grp_key = df_in['日付_str'].astype(str) + '_' + r_uid
+    else:
+        grp_key = r_uid
+
+    meds = {} if train_medians is None else dict(train_medians)
+    feat_cols = []
+
+    for c in V30_IDX_COLS:
+        vals = pd.to_numeric(df_in[c], errors='coerce')
+        # 欠損はレース中央値→全体中央値で補完
+        vals = vals.groupby(grp_key).transform(lambda s: s.fillna(s.median()))
+        if train_medians is None:
+            med_v = float(vals.median()) if vals.notna().any() else 0.0
+            meds[c] = med_v
+        else:
+            med_v = meds.get(c, 0.0)
+        vals = vals.fillna(med_v)
+
+        g = vals.groupby(grp_key)
+        mean = g.transform('mean')
+        std = g.transform('std').replace(0, 1.0).fillna(1.0)
+        mx = g.transform('max')
+
+        d[c] = vals.astype(float)
+        d[f'{c}_z'] = ((vals - mean) / std).astype(float)
+        d[f'{c}_dtop'] = (vals - mx).astype(float)
+        feat_cols += [c, f'{c}_z', f'{c}_dtop']
+
+    is_dirt = (df_in['track'].astype(str) == 'ダ').astype(float)
+    d['is_dirt'] = is_dirt
+    d['dist'] = pd.to_numeric(df_in['dist'], errors='coerce').fillna(1600.0).astype(float)
+    d['is_tennori'] = df_in['is_tennori'].astype(float)
+    d['距離差_num'] = pd.to_numeric(df_in['距離差'], errors='coerce').fillna(0.0).astype(float)
+    wt = pd.to_numeric(df_in['前場体重'], errors='coerce').replace(0, np.nan).fillna(470.0)
+    d['前場体重'] = wt.astype(float)
+    d['n_run'] = df_in.groupby(grp_key)['馬番'].transform('count').astype(float)
+    d['dirt_x_tua_z'] = is_dirt * d['TUA_z']
+    d['shiba_x_arm_z'] = (1.0 - is_dirt) * d['ARM_z']
+    sire_s = df_in['種牡馬'].fillna('').astype(str).apply(clean_name)
+    d['sire_shiba_top'] = ((df_in['track'].astype(str) == '芝') & sire_s.isin(V30_SHIBA_TOP_SIRES)).astype(float)
+    d['sire_dirt_top'] = ((df_in['track'].astype(str) == 'ダ') & sire_s.isin(V30_DIRT_TOP_SIRES)).astype(float)
+
+    feat_cols += [
+        'is_dirt', 'dist', 'is_tennori', '距離差_num', '前場体重', 'n_run',
+        'dirt_x_tua_z', 'shiba_x_arm_z', 'sire_shiba_top', 'sire_dirt_top'
+    ]
+    return d[feat_cols], feat_cols, meds
+
+
+def _prepare_raw_for_v30_training(raw_tr):
+    """学習用CSVの列名を正規化し、着順確定済みの実出走馬のみ抽出"""
+    if raw_tr is None or raw_tr.empty:
+        return pd.DataFrame()
+    fin_col = '結果着順' if '結果着順' in raw_tr.columns else ('着順' if '着順' in raw_tr.columns else None)
+    if fin_col is None:
+        return pd.DataFrame()
+
+    df = raw_tr.copy()
+    df['finish'] = df[fin_col].apply(parse_finish_num)
+    df = df[df['finish'].notna() & (~df[fin_col].isin(['消', '外']))].copy()
+    if len(df) < 300:
+        return pd.DataFrame()
+
+    df['日付_str'] = df['日付'].astype(str).str.strip() if '日付' in df.columns else '0'
+    br_col = '場所R' if '場所R' in df.columns else ('レース' if 'レース' in df.columns else '場R')
+    df['race_uid'] = df[br_col].astype(str).str.strip()
+    grp_key = df['日付_str'] + '_' + df['race_uid']
+    has_win = df.groupby(grp_key)['finish'].transform(lambda s: (s == 1).any())
+    df = df[has_win].copy()
+
+    dist_s = df['距離'].fillna('芝1600').astype(str) if '距離' in df.columns else pd.Series(['芝1600'] * len(df), index=df.index)
+    df['track'] = dist_s.str[0]
+    df['dist'] = pd.to_numeric(dist_s.str.extract(r'(\d+)')[0], errors='coerce').fillna(1600).astype(int)
+
+    alias_val = {
+        'F': ['F', 'F指数'], 'S': ['S', 'S指数'], 'ARM': ['ARM', 'ARMS指数'],
+        'TUA': ['TUA', 'TUA指数'], 'Fup2': ['Fup2', 'Fup2指数'],
+        '坂路調': ['坂路調', '坂路調指数'], '坂路血': ['坂路血', '坂路血指数'],
+        '時計血': ['時計血', '時計血指数'], 'コース連': ['コース連', 'コース連指数'],
+        '血統連': ['血統連', '血統連指数'], 'バランス': ['バランス', 'バランス指数'],
+    }
+    for k, cands in alias_val.items():
+        found_c = next((c for c in cands if c in df.columns), None)
+        df[k] = pd.to_numeric(df[found_c], errors='coerce') if found_c else np.nan
+
+    df['馬番'] = pd.to_numeric(df['馬番'], errors='coerce').fillna(99).astype(int) if '馬番' in df.columns else 1
+    j_ser = df['騎手'].fillna('').astype(str) if '騎手' in df.columns else pd.Series([''] * len(df), index=df.index)
+    pc_ser = df['前走騎手・今走騎手'].fillna('').astype(str) if '前走騎手・今走騎手' in df.columns else pd.Series([''] * len(df), index=df.index)
+    t_ser = df['テン乗り'].fillna('').astype(str) if 'テン乗り' in df.columns else pd.Series([''] * len(df), index=df.index)
+    df['is_tennori'] = [detect_tennori(j, pc, t) for j, pc, t in zip(j_ser, pc_ser, t_ser)]
+    df['距離差'] = pd.to_numeric(df['距離差'], errors='coerce') if '距離差' in df.columns else np.nan
+    wt_col = next((c for c in ['前馬体重', '前場体重', '馬体重'] if c in df.columns), None)
+    df['前場体重'] = pd.to_numeric(df[wt_col], errors='coerce') if wt_col else np.nan
+    sire_col = next((c for c in ['種牡馬', '父'] if c in df.columns), None)
+    df['種牡馬'] = df[sire_col].fillna('').astype(str) if sire_col else ''
+    return df
+
+
+@st.cache_resource(show_spinner="🤖 V3.0 連続値AI（GBDT）を自動学習中...")
+def train_v30_ai_bundle(train_csv_path, file_mtime=0.0, uploaded_bytes=None):
+    if not HAS_SKLEARN:
+        return None
+    if uploaded_bytes is not None:
+        raw_tr = None
+        for enc in ['utf-8-sig', 'cp932', 'shift-jis', 'utf-8']:
+            try:
+                raw_tr = pd.read_csv(io.BytesIO(uploaded_bytes), encoding=enc, low_memory=False)
+                if not raw_tr.empty:
+                    raw_tr.columns = [str(c).strip() for c in raw_tr.columns]
+                    break
+            except Exception:
+                continue
+    elif train_csv_path and os.path.exists(train_csv_path):
+        raw_tr = read_csv_auto_encoding(train_csv_path)
+    else:
+        return None
+
+    tr_df = _prepare_raw_for_v30_training(raw_tr)
+    if tr_df.empty or len(tr_df) < 500:
+        return None
+
+    X_tr, feat_cols, meds = build_v30_feature_matrix(tr_df, train_medians=None)
+    y_win = (tr_df['finish'] == 1).astype(int).values
+    y_t3  = (tr_df['finish'] <= 3).astype(int).values
+
+    gb_win = HistGradientBoostingClassifier(
+        max_iter=150, max_depth=3, learning_rate=0.05,
+        min_samples_leaf=80, l2_regularization=5.0, random_state=42
+    )
+    gb_t3 = HistGradientBoostingClassifier(
+        max_iter=150, max_depth=3, learning_rate=0.05,
+        min_samples_leaf=80, l2_regularization=5.0, random_state=42
+    )
+    gb_win.fit(X_tr, y_win)
+    gb_t3.fit(X_tr, y_t3)
+
+    # 学習データ上の1位−2位確率差の分位点（接戦／抜出の自動判定基準）
+    p_tr = gb_win.predict_proba(X_tr)[:, 1]
+    grp_key = tr_df['日付_str'].astype(str) + '_' + tr_df['race_uid'].astype(str)
+    p_norm = pd.Series(p_tr, index=tr_df.index).groupby(grp_key).transform(lambda s: s / s.sum())
+    gaps = p_norm.groupby(grp_key).apply(
+        lambda s: float(np.sort(s.values)[-1] - np.sort(s.values)[-2]) if len(s) >= 2 else 0.0
+    )
+    q50_gap = float(gaps.quantile(0.50))
+    q75_gap = float(gaps.quantile(0.75))
+
+    return {
+        'gb_win': gb_win,
+        'gb_t3': gb_t3,
+        'feat_cols': feat_cols,
+        'medians': meds,
+        'q50_gap': q50_gap,
+        'q75_gap': q75_gap,
+        'n_races': int(grp_key.nunique()),
+        'n_rows': int(len(tr_df)),
+    }
+
+
+# ==============================================================================
 # ★ サイドバー：統合CSV自動選択（日付新しい順・最新自動ロード）
 # ==============================================================================
-st.sidebar.markdown("### 📁 データソース設定（V2.9完成版）")
+st.sidebar.markdown("### 📁 データソース設定（V3.0完成版）")
 
 csv_files = discover_integrated_csvs()
 uploaded_file = st.sidebar.file_uploader("📤 CSV手動アップロード（任意）", type=["csv"])
@@ -946,6 +1185,37 @@ first_leg_df = df_work[df_work['same_num_seq'] == 1][same_grp_cols + ['R番号',
 )
 df_work = pd.merge(df_work, first_leg_df, on=same_grp_cols, how='left')
 df_work = df_work.sort_values(['競馬場名', 'R番号', '馬番']).reset_index(drop=True)
+
+# ==============================================================================
+# ★ サイドバー：V3.0 連続値AI 自動学習データ設定
+# ==============================================================================
+st.sidebar.markdown("---")
+st.sidebar.markdown("### 🤖 V3.0 連続値AI設定")
+v30_bundle = None
+v30_train_label = "未学習（V2.9互換モード）"
+
+if not HAS_SKLEARN:
+    st.sidebar.warning("⚠️ `scikit-learn` 未インストールのためV2.9モードで稼働中。`requirements.txt` に `scikit-learn` を追記するとV3.0 AIが有効になります。")
+else:
+    train_cands = discover_training_csvs(csv_files) if csv_files else []
+    up_train = st.sidebar.file_uploader("📚 AI学習用全期間CSV（任意・自動検出済）", type=["csv"], key="v30_train_up")
+    if up_train is not None:
+        v30_bundle = train_v30_ai_bundle(None, 0.0, uploaded_bytes=up_train.getvalue())
+        v30_train_label = f"アップロード: {up_train.name}"
+    elif train_cands:
+        default_tr = train_cands[0]
+        mtime = os.path.getmtime(default_tr) if os.path.exists(default_tr) else 0.0
+        v30_bundle = train_v30_ai_bundle(default_tr, mtime, uploaded_bytes=None)
+        v30_train_label = os.path.basename(default_tr)
+
+    if v30_bundle is not None:
+        st.sidebar.success(
+            f"✅ V3.0 AI稼働中\n"
+            f"学習: {v30_bundle['n_races']:,}R ({v30_bundle['n_rows']:,}頭)\n"
+            f"抜出基準: 1-2位差 ≧ {v30_bundle['q75_gap']*100:.1f}%"
+        )
+    else:
+        st.sidebar.info("ℹ️ 結果着順付きの全期間CSVが見つからないため、V2.9ルールベースで稼働中です。")
 
 # ==============================================================================
 # ★ サイドバー：芝クッション値設定
@@ -1747,6 +2017,49 @@ def evaluate_horse_v261(row):
 eval_df = df_work.apply(evaluate_horse_v261, axis=1)
 df_work = pd.concat([df_work, eval_df], axis=1)
 
+# ★ V3.0 連続値AI 予測勝率％・3着内率％・抜出度・ハイブリッド特注を付与
+if v30_bundle is not None:
+    X_cur, _, _ = build_v30_feature_matrix(df_work, train_medians=v30_bundle['medians'])
+    raw_pw = v30_bundle['gb_win'].predict_proba(X_cur)[:, 1]
+    raw_pt3 = v30_bundle['gb_t3'].predict_proba(X_cur)[:, 1]
+    df_work['ai_p_win_raw'] = raw_pw
+    df_work['ai_p_t3_raw'] = raw_pt3
+    df_work['ai_p_win'] = df_work.groupby('race_uid')['ai_p_win_raw'].transform(lambda x: x / x.sum() * 100.0)
+    df_work['ai_p_t3'] = df_work.groupby('race_uid')['ai_p_t3_raw'].transform(lambda x: x / x.sum() * 300.0).clip(upper=99.0)
+    df_work['ai_rank'] = df_work.groupby('race_uid')['ai_p_win'].rank(ascending=False, method='first').astype(int)
+
+    gap_map = {}
+    type_map = {}
+    q50_pct = v30_bundle['q50_gap'] * 100.0
+    q75_pct = v30_bundle['q75_gap'] * 100.0
+    for r_uid_k, grp_k in df_work.groupby('race_uid'):
+        vals_s = np.sort(grp_k['ai_p_win'].values)[::-1]
+        g12 = float(vals_s[0] - vals_s[1]) if len(vals_s) >= 2 else 0.0
+        gap_map[r_uid_k] = round(g12, 1)
+        if g12 >= q75_pct:
+            type_map[r_uid_k] = "🚀 明確抜出（1頭軸勝負）"
+        elif g12 >= q50_pct:
+            type_map[r_uid_k] = "⚖️ 標準（1頭軸＋相手3点）"
+        else:
+            type_map[r_uid_k] = "⚠️ 接戦（見送り / W軸・BOX推奨）"
+
+    df_work['ai_gap12'] = df_work['race_uid'].map(gap_map).fillna(0.0)
+    df_work['ai_race_type'] = df_work['race_uid'].map(type_map).fillna("⚖️ 標準")
+    df_work['is_ai_nukedashi'] = df_work['ai_gap12'] >= q75_pct
+    df_work['is_ai_close'] = df_work['ai_gap12'] < q50_pct
+    df_work['is_v30_hyb'] = (df_work['ai_rank'] <= 4) & df_work['is_at_gold']
+    df_work['ai_active'] = True
+else:
+    df_work['ai_p_win'] = 0.0
+    df_work['ai_p_t3'] = 0.0
+    df_work['ai_rank'] = 99
+    df_work['ai_gap12'] = 0.0
+    df_work['ai_race_type'] = "V2.9ルールベース"
+    df_work['is_ai_nukedashi'] = False
+    df_work['is_ai_close'] = False
+    df_work['is_v30_hyb'] = False
+    df_work['ai_active'] = False
+
 # ==============================================================================
 # ★ レース選択状態の初期化＆コンパクトボタン式セレクター（スマホ完全横並び）
 # ==============================================================================
@@ -1820,7 +2133,7 @@ bin_name = get_current_cushion_bin_name(c_val)
 
 st.markdown(
     f"<div class='date-header-badge'>📅 データ: {active_source_label} | "
-    f"🏟️ {active_venue} 芝クッション値: {c_val:.1f} ({bin_name}: {band_str}) | V2.9 最適化危険馬判定稼働中</div>",
+    f"🏟️ {active_venue} 芝クッション値: {c_val:.1f} ({bin_name}: {band_str}) | V3.0 連続値AI × V2.9特注稼働中</div>",
     unsafe_allow_html=True,
 )
 
@@ -2056,8 +2369,55 @@ def analyze_race_and_tickets_v261(race_df):
                 's2_pts': len(s2_sp_combos),
             }
 
+    # ★ V3.0 連続値AI ハイブリッド馬券パック（単勝・馬連70%重視＋接戦度自動切替）
+    v30_pack = None
+    if ('ai_active' in race_df.columns) and bool(race_df['ai_active'].iloc[0]):
+        ai_sorted = race_df.sort_values(['ai_p_win', 'ai_p_t3', 'v25_score'], ascending=[False, False, False]).copy()
+        ai_top1 = ai_sorted.iloc[0]
+        ai_top2 = ai_sorted.iloc[1] if len(ai_sorted) >= 2 else ai_top1
+        ai_u_list = [int(x) for x in ai_sorted['馬番'].tolist()]
+        ai_gap12 = float(ai_top1['ai_gap12'])
+        ai_rtype = str(ai_top1['ai_race_type'])
+        is_nuke = bool(ai_top1['is_ai_nukedashi'])
+        is_close = bool(ai_top1['is_ai_close'])
+
+        ai_um_opp = ai_u_list[1:4]
+        ai_box4 = ai_u_list[:4]
+        ai_sp_c2 = ai_u_list[1:4]
+        ai_sp_c3 = ai_u_list[1:7]
+        ai_sp_cnt = len({
+            tuple(sorted((ai_u_list[0], b, c)))
+            for b in ai_sp_c2 for c in ai_sp_c3
+            if len({ai_u_list[0], b, c}) == 3
+        })
+
+        # AI上位4頭以内 × V2.9厳選AT特注
+        hyb_df = ai_sorted.head(4)
+        hyb_df = hyb_df[hyb_df['is_at_gold']].sort_values(['at_boost_pt', 'ai_p_win'], ascending=[False, False])
+        hyb_top = hyb_df.iloc[0] if not hyb_df.empty else None
+        hyb_opp = [u for u in ai_u_list[:4] if u != int(hyb_top['馬番'])][:3] if hyb_top is not None else []
+
+        v30_pack = {
+            'ai_sorted': ai_sorted,
+            'ai_top1': ai_top1,
+            'ai_top2': ai_top2,
+            'ai_gap12': ai_gap12,
+            'ai_race_type': ai_rtype,
+            'is_nuke': is_nuke,
+            'is_close': is_close,
+            'ai_um_opp': ai_um_opp,
+            'ai_box4': ai_box4,
+            'ai_sp_c1': [ai_u_list[0]],
+            'ai_sp_c2': ai_sp_c2,
+            'ai_sp_c3': ai_sp_c3,
+            'ai_sp_cnt': ai_sp_cnt,
+            'hyb_top': hyb_top,
+            'hyb_opp': hyb_opp,
+        }
+
     return {
         'r_sorted': r_sorted,
+        'v30_pack': v30_pack,
         'v29_at_pack': v29_at_pack,
         'auto_excluded_df': auto_excluded_df,
         'race_f_std': r_f_std,
@@ -2107,7 +2467,7 @@ def style_badge_html(style_str):
 # ==============================================================================
 # ★ メインタブ構成（📊 レース別 / 🎫 馬券パック / 🔍 V2.5特注一覧）
 # ==============================================================================
-tab_race, tab_ticket, tab_special = st.tabs(["📊 レース別", "🎫 馬券パック", "🔍 V2.5特注一覧"])
+tab_race, tab_ticket, tab_special = st.tabs(["📊 レース別", "🎫 馬券パック", "🔍 V3.0/V2.9特注一覧"])
 
 # ------------------------------------------------------------------------------
 # TAB 1: 📊 レース別
@@ -2152,9 +2512,36 @@ with tab_race:
         if pdg is not None else "該当なし"
     )
 
+    v30p = res.get('v30_pack')
+    if v30p is not None:
+        a1 = v30p['ai_top1']
+        a2 = v30p['ai_top2']
+        ai_top4_str = " / ".join(
+            f"<strong>{int(r['ai_rank'])}位:{int(r['馬番'])}番{r['馬名']}</strong>({r['ai_p_win']:.1f}%)"
+            for _, r in v30p['ai_sorted'].head(4).iterrows()
+        )
+        hyb_line = ""
+        if v30p['hyb_top'] is not None:
+            ht = v30p['hyb_top']
+            hyb_line = (
+                f"<div class='recom-row'>🌟 <strong>V3.0最強ハイブリッド（AI4内×厳選AT特注）</strong>: "
+                f"<span class='recom-val-num'>{int(ht['馬番'])}番 {ht['馬名']}</span> "
+                f"（AI {int(ht['ai_rank'])}位:{ht['ai_p_win']:.1f}% / {ht['at_fup_role']} / 裏付け:{ht['at_boost_pt']:.0f}pt）</div>"
+            )
+        st.markdown(
+            f"<div class='v30-panel'>"
+            f"<div class='v30-title'>🤖 V3.0 連続値AI 予測サマリー（{v30p['ai_race_type']} ｜ 1-2位差: +{v30p['ai_gap12']:.1f}%）</div>"
+            f"<div class='recom-row'>🥇 <strong>AI 1位</strong>: <span class='recom-val-num'>{int(a1['馬番'])}番 {a1['馬名']}</span>（予測勝率: <strong>{a1['ai_p_win']:.1f}%</strong> / 3着内率: {a1['ai_p_t3']:.1f}% / {int(a1['人気'])}人気）</div>"
+            f"<div class='recom-row'>🥈 <strong>AI 2位</strong>: <span class='recom-val-num'>{int(a2['馬番'])}番 {a2['馬名']}</span>（予測勝率: <strong>{a2['ai_p_win']:.1f}%</strong> / 3着内率: {a2['ai_p_t3']:.1f}% / {int(a2['人気'])}人気）</div>"
+            f"{hyb_line}"
+            f"<div class='recom-row' style='font-size:13px; color:#c7d2fe;'>📊 AI上位4頭: {ai_top4_str}</div>"
+            f"</div>",
+            unsafe_allow_html=True,
+        )
+
     st.markdown(
         f"<div class='recom-panel-go'>"
-        f"<div class='recom-title-go'>📋 推奨馬ピックアップ（V2.9 最適化危険馬判定ロジック）</div>"
+        f"<div class='recom-title-go'>📋 V2.9 ルールベース推奨馬ピックアップ（参考併用）</div>"
         f"<div class='recom-row'>🥇 <strong>◎ 本命（1着狙い）</strong>: <span class='recom-val-num'>{int(pw['馬番'])}番 {pw['馬名']}</span>（総合: {pw['v25_score']:.1f}pt / F:{pw['F']:.0f}[{int(pw['F順位'])}位] / Fup:{int(pw['Fup2'])}点 / 枠{int(pw['枠番'])}）</div>"
         f"<div class='recom-row'>🛡️ <strong>◯ 対抗（連対軸）</strong>: <span class='recom-val-num'>{int(pa['馬番'])}番 {pa['馬名']}</span>（総合: {pa['v25_score']:.1f}pt / F:{pa['F']:.0f} / ARMS:{pa['ARM']:.0f}）</div>"
         f"<div class='recom-row'>💣 <strong>🔥 特注紐穴</strong>: <span class='recom-val-num'>{himo_text}</span></div>"
@@ -2164,10 +2551,11 @@ with tab_race:
     )
 
     st.markdown("### 🐎 出走馬詳細カルテ（全11指数・V2.5特注・V2.9危険判定）")
+    sort_choices = ['🤖 V3.0 AI予測勝率順', 'V2.9総合スコア順', '馬番順', 'F指数順', 'Fup点数順', 'ARMS指数順', 'TUA指数順', 'S指数順', 'コース連動順', '血統連動順']
     sort_opt = st.selectbox(
         "🔄 カルテ並び替え",
-        ['V2.5総合スコア順', '馬番順', 'F指数順', 'Fup点数順', 'ARMS指数順', 'TUA指数順', 'S指数順', 'コース連動順', '血統連動順'],
-        index=0,
+        sort_choices,
+        index=0 if v30_bundle is not None else 1,
         key="karte_sort_opt",
     )
 
@@ -2183,7 +2571,9 @@ with tab_race:
         flt_names = " / ".join(lbl for lbl, _ in active_top3_filters)
         st.info(f"🔍 **主要指数1〜3位抽出中**（{flt_mode}）: {flt_names} → **該当 {len(disp_df)}頭 / 全{len(race_df)}頭**")
 
-    if sort_opt == 'V2.5総合スコア順':
+    if sort_opt == '🤖 V3.0 AI予測勝率順' and v30_bundle is not None:
+        disp_df = disp_df.sort_values(['ai_p_win', 'ai_p_t3', 'v25_score'], ascending=[False, False, False])
+    elif sort_opt in ('V2.9総合スコア順', '🤖 V3.0 AI予測勝率順'):
         disp_df = disp_df.sort_values(['v25_score', 'F', 'ARM'], ascending=[False, False, False])
     elif sort_opt == '馬番順':
         disp_df = disp_df.sort_values('馬番')
@@ -2223,6 +2613,8 @@ with tab_race:
             top_badges.append(f"<span class='badge-mark-c'>C:{h['C馬フラグ']}</span>")
         if h['GTV印'] and h['GTV印'] not in ['0', 'nan', 'None', '']:
             top_badges.append(f"<span class='badge-mark-gtv'>印:{h['GTV印']}</span>")
+        if h.get('is_v30_hyb', False):
+            top_badges.append("<span class='badge-v24-gold'>🌟V3.0 AI4内×AT特注</span>")
         if h['v25_badges_html']:
             top_badges.append(h['v25_badges_html'])
 
@@ -2242,6 +2634,7 @@ with tab_race:
             f"<div class='horse-card-header'>"
             f"<span class='race-badge-title'>{u_no}番</span>"
             f"<span class='horse-card-title'>{h['馬名']}</span>"
+            (f"<span class='{'score-pill-ai-top' if int(h['ai_rank'])==1 else 'score-pill-ai'}'>🤖AI {int(h['ai_rank'])}位: {h['ai_p_win']:.1f}%</span>" if h.get('ai_active', False) else "") +
             f"<span class='score-pill'>総合: {h['v25_score']:.1f}pt</span>"
             f"{danger_pill_html}"
             f"<span style='color:#94a3b8; font-size:13px;'>（{int(h['人気'])}人気 / {int(h['枠番'])}枠 / {h['騎手']}{tennori_tag} / {h['調教師']} / 前体重:{weight_disp} / 距離差:{dd_disp}）</span>"
@@ -2313,7 +2706,69 @@ with tab_ticket:
         wide_targets.append(int(ph_t['馬番']))
     wide_str = " / ".join(f"{int(pw_t['馬番'])}-{w}" for w in wide_targets[:3]) if wide_targets else f"{int(pw_t['馬番'])}-{int(pa_t['馬番'])}"
 
-    st.markdown(
+    # ★ V3.0 連続値AI ハイブリッド馬券パック（単勝・馬連70%重視＋接戦度自動切替）
+    v30_t = res_t.get('v30_pack')
+    if v30_t is not None:
+        a1_t = v30_t['ai_top1']
+        a2_t = v30_t['ai_top2']
+        a1_u = int(a1_t['馬番'])
+        a2_u = int(a2_t['馬番'])
+        um_opp_str = ", ".join(str(x) for x in v30_t['ai_um_opp'])
+        box4_str = ", ".join(str(x) for x in v30_t['ai_box4'])
+        sp_c2_str = ", ".join(str(x) for x in v30_t['ai_sp_c2'])
+        sp_c3_str = ", ".join(str(x) for x in v30_t['ai_sp_c3'])
+
+        if v30_t['is_nuke']:
+            strategy_html = (
+                f"<div class='recom-block' style='border-color:#fbbf24;'>"
+                f"<strong>🚀 推奨戦略：明確抜出レース（1-2位差 +{v30_t['ai_gap12']:.1f}%）→ 1頭軸で厚く勝負！</strong><br>"
+                f"🥇 <strong>単勝（予算40%）</strong>: <span class='recom-val-num'>{a1_u}番 {a1_t['馬名']}</span>（AI勝率 {a1_t['ai_p_win']:.1f}% / 3着内 {a1_t['ai_p_t3']:.1f}%）<br>"
+                f"🎯 <strong>馬連流し3点（予算60%）</strong>: 軸 <span class='recom-val-num'>{a1_u}番</span> → 相手 <span class='recom-val-num'>[{um_opp_str}]</span>"
+                f"</div>"
+            )
+        elif v30_t['is_close']:
+            strategy_html = (
+                f"<div class='recom-block' style='border-color:#f87171;'>"
+                f"<strong>⚠️ 推奨戦略：接戦レース（1-2位差 +{v30_t['ai_gap12']:.1f}%）→ 見送り推奨（買うならW軸・BOX）</strong><br>"
+                f"🛡️ <strong>W単勝（2頭カバー）</strong>: <span class='recom-val-num'>{a1_u}番 {a1_t['馬名']}</span>（{a1_t['ai_p_win']:.1f}%）＆ <span class='recom-val-num'>{a2_u}番 {a2_t['馬名']}</span>（{a2_t['ai_p_win']:.1f}%）<br>"
+                f"🎯 <strong>馬連4頭BOX（6点）</strong>: <span class='recom-val-num'>[{box4_str}]</span>（※1頭固定は取りこぼし注意）"
+                f"</div>"
+            )
+        else:
+            strategy_html = (
+                f"<div class='recom-block' style='border-color:#818cf8;'>"
+                f"<strong>⚖️ 推奨戦略：標準レース（1-2位差 +{v30_t['ai_gap12']:.1f}%）→ 単勝・馬連シンプル構成</strong><br>"
+                f"🥇 <strong>単勝（予算40%）</strong>: <span class='recom-val-num'>{a1_u}番 {a1_t['馬名']}</span>（AI勝率 {a1_t['ai_p_win']:.1f}%）<br>"
+                f"🎯 <strong>馬連流し3点（予算60%）</strong>: 軸 <span class='recom-val-num'>{a1_u}番</span> → 相手 <span class='recom-val-num'>[{um_opp_str}]</span>"
+                f"</div>"
+            )
+
+        hyb_block_html = ""
+        if v30_t['hyb_top'] is not None:
+            ht = v30_t['hyb_top']
+            ht_u = int(ht['馬番'])
+            h_opp_str = ", ".join(str(x) for x in v30_t['hyb_opp'])
+            hyb_block_html = (
+                f"<div class='recom-block' style='border-color:#f59e0b; background:rgba(245,158,11,0.10);'>"
+                f"<strong>🌟 V3.0 最強ハイブリッド狙い（AI上位4頭 × 厳選AT特注・高回収）</strong>:<br>"
+                f"単勝: <span class='recom-val-num'>{ht_u}番 {ht['馬名']}</span>（AI {int(ht['ai_rank'])}位:{ht['ai_p_win']:.1f}% / {ht['at_fup_role']} / 裏{ht['at_boost_pt']:.0f}pt）<br>"
+                f"馬連3点流し: <span class='recom-val-num'>{ht_u}番</span> → AI上位 <span class='recom-val-num'>[{h_opp_str}]</span>"
+                f"</div>"
+            )
+
+        st.markdown(
+            f"<div class='v30-panel'>"
+            f"<div class='v30-title'>🤖 V3.0 AIハイブリッド馬券パック（{opts2.get(cur_race_uid_t, cur_race_uid_t)}）</div>"
+            f"{strategy_html}"
+            f"{hyb_block_html}"
+            f"<div class='recom-block' style='font-size:13px;'><strong>🔥 参考：V3.0 AI 3連複フォーメーション（計{v30_t['ai_sp_cnt']}点・的中率33〜39%型）</strong>:<br>"
+            f"1列目: <span class='recom-val-num'>[{a1_u}]</span> − 2列目: <span class='recom-val-num'>[{sp_c2_str}]</span> − 3列目: <span class='recom-val-num'>[{sp_c3_str}]</span></div>"
+            f"</div>",
+            unsafe_allow_html=True,
+        )
+
+    with st.expander("📋 従来のV2.9 ルールベース馬券パック（参考表示）", expanded=(v30_t is None)):
+      st.markdown(
         f"<div class='recom-panel-go'>"
         f"<div class='recom-title-go'>🎫 V2.9ハイブリッド馬券パック（{opts2.get(cur_race_uid_t, cur_race_uid_t)}）</div>"
         f"<div class='recom-block'><strong>🥇 単勝（本線）</strong>: <span class='recom-val-num'>{int(pw_t['馬番'])}番 {pw_t['馬名']}</span>（総合スコア: {pw_t['v25_score']:.1f}pt）</div>"
@@ -2390,6 +2845,8 @@ with tab_special:
     badge_filter = st.selectbox(
         "🏷️ カテゴリ絞り込み",
         [
+            "🚀 V3.0 AI明確抜出レース 1位馬（勝率36%・馬連30%ゾーン）",
+            "🌟 V3.0 AI上位4頭 × 厳選AT特注（高回収ハイブリッド）",
             "すべて表示（特注全馬）",
             "⭐ V2.9 厳選ARMS/TUA特注馬（特注パック対象）",
             "🐎 V2.9 芝/ダ特化種牡馬 × ARMS/TUA",
@@ -2408,7 +2865,11 @@ with tab_special:
         key="v25_special_filter",
     )
 
-    if badge_filter == "⭐ V2.9 厳選ARMS/TUA特注馬（特注パック対象）":
+    if badge_filter == "🚀 V3.0 AI明確抜出レース 1位馬（勝率36%・馬連30%ゾーン）":
+        special_df = df_work[(df_work['ai_rank'] == 1) & df_work['is_ai_nukedashi']].sort_values(['ai_gap12', 'ai_p_win'], ascending=[False, False]).copy()
+    elif badge_filter == "🌟 V3.0 AI上位4頭 × 厳選AT特注（高回収ハイブリッド）":
+        special_df = df_work[df_work['is_v30_hyb']].sort_values(['at_boost_pt', 'ai_p_win'], ascending=[False, False]).copy()
+    elif badge_filter == "⭐ V2.9 厳選ARMS/TUA特注馬（特注パック対象）":
         special_df = df_work[df_work['is_at_gold']].sort_values(['at_boost_pt', 'v25_score'], ascending=[False, False]).copy()
     elif badge_filter == "🐎 V2.9 芝/ダ特化種牡馬 × ARMS/TUA":
         special_df = df_work[df_work['is_v29_sire_at']].sort_values(['v25_score', 'ARM'], ascending=[False, False]).copy()
@@ -2452,6 +2913,7 @@ with tab_special:
                 f"<div class='horse-card-header'>"
                 f"<span class='race-badge-title'>{sh['race_uid']} ({sh['track']}{sh['dist']}m)</span>"
                 f"<span class='horse-card-title'>{int(sh['馬番'])}番 {sh['馬名']}</span>"
+                (f"<span class='score-pill-ai'>🤖AI {int(sh['ai_rank'])}位: {sh['ai_p_win']:.1f}%</span>" if sh.get('ai_active', False) else "") +
                 f"<span class='score-pill'>総合: {sh['v25_score']:.1f}pt</span>"
                 f"{d_pill}"
                 f"<span style='color:#94a3b8; font-size:13px;'>({int(sh['人気'])}人気 / {sh['騎手']} / F:{sh['F']:.0f} / Fup:{int(sh['Fup2'])} / ARMS:{sh['ARM']:.0f})</span>"
