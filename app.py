@@ -10,7 +10,7 @@ import pandas as pd
 import streamlit as st
 
 # ==============================================================================
-# 競馬予想10 クッション値Vr 完全統合Webアプリケーション【V2.8.1 ARMS穴免除＆大枠特注5条件統合（S級130pt版）】
+# 競馬予想10 クッション値Vr 完全統合Webアプリケーション【V2.9 特化種牡馬・ダTUA1免除・厳選ARMS/TUA特注パック統合版】
 # - V2.3 スマホ最適化UI完全固定（キーボード立ち上がり防止・バッジ縦潰れ防止）
 # - GitHub内統合CSVの日付降順ソート＆最新ファイル自動初期ロード（38/42/46/49列全対応）
 # - 開催場頭文字ボタン＋1〜12Rボタン常時表示（スマホでも縦積みにならず極小6列固定）
@@ -31,11 +31,15 @@ import streamlit as st
 #   ⑨ 大枠地雷2条件（参考警告バッジのみ0pt）：ダ2100m+×TUA/ARMS1 / 芝〜1200×F1
 #   ⑩ S級グレード判定しきい値：S_GRADE_THRESHOLD = 130.0
 # - V2.8.1 ARMS120+／非対称ARMS1の激危険（自動除外）免除ルールを追加
-#   ⑪ Fup2≧2 かつ (ARMS≧120 または 🔄非対称ARMS1) の馬は激危険自動除外を免除し、🛡️ARMS穴免除として紐穴・3列目へ残す
+#   ⑪ Fup2≧2 かつ (ARMS≧120 / 🔄非対称ARMS1 / ダート×TUA1位) の馬は激危険自動除外を免除し、紐穴・3列目へ残す
+# - V2.9 芝/ダート別 特化種牡馬×ARMS/TUA統合＆厳選ARMS/TUA特注パック（S1/S2）新設
+#   ⑫ 芝ARMS120+(1-3位)×芝特化6種牡馬 / ダ(ARMS120+ or TUA190+ 1-3位)×ダート特化6種牡馬に+12pt加点
+#   ⑬ 厳選ARMS/TUA特注馬（ダートは2100m+＆前走馬体重439kg以下カット、芝は馬体重足切りなし）を強化pt≧18で抽出
+#   ⑭ 馬券パックタブにS1(特注1頭軸単勝・馬連流し)＆S2(F1/S1×特注クロス3連複)専用枠とFup役割ラベル(👑堅実軸/💣爆弾特注)を表示
 # ==============================================================================
 
 st.set_page_config(
-    page_title="競馬予想10 クッション値Vr - V2.8.1完成版システム",
+    page_title="競馬予想10 クッション値Vr - V2.9完成版システム",
     layout="wide",
     initial_sidebar_state="expanded",
 )
@@ -748,7 +752,7 @@ def read_csv_auto_encoding(file_source):
 # ==============================================================================
 # ★ サイドバー：統合CSV自動選択（日付新しい順・最新自動ロード）
 # ==============================================================================
-st.sidebar.markdown("### 📁 データソース設定（V2.8.1完成版）")
+st.sidebar.markdown("### 📁 データソース設定（V2.9完成版）")
 
 csv_files = discover_integrated_csvs()
 uploaded_file = st.sidebar.file_uploader("📤 CSV手動アップロード（任意）", type=["csv"])
@@ -1005,7 +1009,7 @@ if flt_s_top3:
 # ==============================================================================
 # ★ V2.8 危険馬警告バッジ＆減点スコアリングエンジン（全期間検証最適化）
 # ==============================================================================
-def evaluate_danger_horse_v261(row, is_sss=False, is_arms_exempt=False):
+def evaluate_danger_horse_v261(row, is_sss=False, is_arms_exempt=False, is_dirt_tua1_exempt=False):
     danger_badges = []
     penalty = 0.0
     danger_reasons = []
@@ -1071,18 +1075,28 @@ def evaluate_danger_horse_v261(row, is_sss=False, is_arms_exempt=False):
     # 修正③：激危険（自動除外）を本当に走らない層へ最適化
     # - 4番人気以下 × 減点-25pt以下（Fup不振×低F + テンFup低等：全期間3着内率8.56%）
     # - Fup2=1点 かつ F65未満（SSS級除く：全期間3着内率4.19%）
-    # V2.8.1修正⑪：Fup2≧2 かつ (ARMS≧120 または 非対称ARMS1) は激危険の自動除外を免除し、穴・連下として残す
+    # V2.8.1〜V2.9修正⑪：Fup2≧2 かつ (ARMS≧120 / 非対称ARMS1 / ダート×TUA1位) は激危険の自動除外を免除し、穴・連下として残す
     is_fup1_dead = (fup_val == 1) and (f_val < 65.0) and (not is_sss)
     raw_extreme = (pop >= 4 and penalty <= -25.0)
-    is_arms_exempted = raw_extreme and (not is_fup1_dead) and is_arms_exempt and (fup_val >= 2)
+    has_any_exempt = is_arms_exempt or is_dirt_tua1_exempt
+    is_arms_exempted = raw_extreme and (not is_fup1_dead) and has_any_exempt and (fup_val >= 2)
     is_extreme_danger = (raw_extreme and (not is_arms_exempted)) or is_fup1_dead
 
     if is_fup1_dead:
         danger_badges.append("<span class='badge-cushion-danger'>🚫Fup1完全消し</span>")
         danger_reasons.append("Fup1点×F65未満(自動除外対象)")
     elif is_arms_exempted:
-        danger_badges.append("<span class='badge-v24-cyan'>🛡️ARMS穴免除</span>")
-        danger_reasons.append("ARMS120+/非対称ARMS1により自動除外免除(穴・連下残し)")
+        if is_arms_exempt and is_dirt_tua1_exempt:
+            ex_lbl = "ARMS/ダTUA1穴免除"
+            ex_rsn = "ARMS特注＆ダートTUA1位により自動除外免除(穴・連下残し)"
+        elif is_dirt_tua1_exempt:
+            ex_lbl = "ダTUA1穴免除"
+            ex_rsn = "ダートTUA1位(Fup2+)により自動除外免除(穴・連下残し)"
+        else:
+            ex_lbl = "ARMS穴免除"
+            ex_rsn = "ARMS120+/非対称ARMS1により自動除外免除(穴・連下残し)"
+        danger_badges.append(f"<span class='badge-v24-cyan'>🛡️{ex_lbl}</span>")
+        danger_reasons.append(ex_rsn)
 
     if is_extreme_danger:
         danger_level = "激危険（完全消し）"
@@ -1149,6 +1163,8 @@ def get_race_f_stats_map(df_all):
 second_arm_by_race = get_second_arm_map(df_work)
 race_f_stats_map = get_race_f_stats_map(df_work)
 S_GRADE_THRESHOLD = 130.0  # S級判定しきい値（調整あり: 130.0 / 調整なし: 125.0）
+SHIBA_TOP_SIRES_V29 = {'フィエールマン', 'ダノンプレミアム', 'コントレイル', 'レイデオロ', 'ロードカナロア', 'アルアイン'}
+DIRT_TOP_SIRES_V29 = {'ドレフォン', 'クリソベリル', 'ダノンレジェンド', 'ルヴァンスレーヴ', 'ナダル', 'キタサンブラック'}
 TOP_SAME_NUM_JOCKEYS = {'岩田望来', '横山和生', '菅原明良', '嶋田純次', '岩田康誠'}
 
 
@@ -1575,8 +1591,103 @@ def evaluate_horse_v261(row):
         badges.append("<span class='badge-danger-ref'>ℹ️芝短距離F1過信注意</span>")
         reasons.append("ℹ️参考警告:芝〜1200m×F1位(減点なし0pt)")
 
+    # 9. ★ V2.9 芝／ダート別 特化種牡馬 × ARMS/TUA（人気不問・時系列再現済み：+12pt）
+    is_v29_shiba_sire = (track == '芝') and (sire in SHIBA_TOP_SIRES_V29) and (arm_val >= 120.0) and (arm_rk <= 3)
+    is_v29_dirt_sire = (track == 'ダ') and (sire in DIRT_TOP_SIRES_V29) and (
+        ((arm_val >= 120.0) and (arm_rk <= 3)) or ((tua_val >= 190.0) and (tua_rk <= 3))
+    )
+    if is_v29_shiba_sire:
+        score += 12.0
+        badges.append(f"<span class='badge-v25-emerald'>🐎V2.9芝特化:{sire}×ARMS</span>")
+        reasons.append(f"🐎V2.9芝特化種牡馬({sire}×ARMS120++12pt)")
+    elif is_v29_dirt_sire:
+        score += 12.0
+        badges.append(f"<span class='badge-v25-emerald'>🐎V2.9ダ特化:{sire}×AT</span>")
+        reasons.append(f"🐎V2.9ダート特化種牡馬({sire}×ARMS/TUA+12pt)")
+
+    # 10. ★ V2.9 厳選ARMS/TUA特注パック判定（ダートは2100m+＆〜439kgカット、芝は馬体重足切りなし）
+    is_fup1_dead_for_at = (fup_val == 1) and (f_val < 65.0) and (not is_sss)
+    wt_ok_dirt = (weight == 0) or (weight >= 440.0)
+    base_shiba_arm = (track == '芝') and (arm_val >= 120.0) and (arm_rk <= 3)
+    base_dirt_tua = (track == 'ダ') and (tua_rk == 1) and (tua_val >= 190.0) and (dist < 2100) and wt_ok_dirt
+    base_dirt_arm = (track == 'ダ') and (arm_val >= 120.0) and (arm_rk <= 3) and (dist < 2100) and wt_ok_dirt
+
+    at_boost_pt = 0.0
+    at_boost_reasons = []
+    wt_440_519 = (440.0 <= weight <= 519.0)
+    is_same_dist = pd.notna(dd) and (float(dd) == 0.0)
+    ket_rk = int(row['血統連順位'])
+    bal_rk = int(row['バランス順位'])
+    cor_rk = int(row['コース連順位'])
+    has_cnm_mark = ('C' in mark_combined) or ('N' in mark_combined) or ('M' in mark_combined)
+
+    if base_shiba_arm:
+        if is_same_dist:
+            at_boost_pt += 20.0; at_boost_reasons.append("同距離0m+20")
+        if sire in SHIBA_TOP_SIRES_V29:
+            at_boost_pt += 15.0; at_boost_reasons.append(f"芝特化{sire}+15")
+        if s_rk <= 3:
+            at_boost_pt += 12.0; at_boost_reasons.append("S上位+12")
+        if ket_rk <= 3:
+            at_boost_pt += 10.0; at_boost_reasons.append("血統連上位+10")
+        if bal_rk <= 3:
+            at_boost_pt += 10.0; at_boost_reasons.append("バランス上位+10")
+        if is_ten:
+            at_boost_pt += 8.0; at_boost_reasons.append("テン乗り+8")
+        if wt_440_519:
+            at_boost_pt += 8.0; at_boost_reasons.append("馬体440-519kg+8")
+        if not has_blinker:
+            at_boost_pt += 5.0; at_boost_reasons.append("Bなし+5")
+
+    if base_dirt_tua:
+        if fup_val >= 5:
+            at_boost_pt += 20.0; at_boost_reasons.append(f"ダTUA×Fup{fup_val}+20")
+        elif fup_val == 4:
+            at_boost_pt += 10.0; at_boost_reasons.append("ダTUA×Fup4+10")
+        if sire in DIRT_TOP_SIRES_V29:
+            at_boost_pt += 15.0; at_boost_reasons.append(f"ダ特化{sire}+15")
+        if ket_rk <= 3:
+            at_boost_pt += 12.0; at_boost_reasons.append("血統連上位+12")
+        if not has_blinker:
+            at_boost_pt += 8.0; at_boost_reasons.append("Bなし+8")
+        if wt_440_519:
+            at_boost_pt += 8.0; at_boost_reasons.append("馬体440-519kg+8")
+
+    if base_dirt_arm:
+        sub2_cnt = int(cor_rk <= 3) + int(ket_rk <= 3) + int(bal_rk <= 3)
+        if sire in DIRT_TOP_SIRES_V29:
+            at_boost_pt += 15.0; at_boost_reasons.append(f"ダ特化{sire}+15")
+        if has_cnm_mark:
+            at_boost_pt += 15.0; at_boost_reasons.append("印C/N/M+15")
+        if ket_rk <= 3:
+            at_boost_pt += 12.0; at_boost_reasons.append("血統連上位+12")
+        if sub2_cnt >= 2:
+            at_boost_pt += 10.0; at_boost_reasons.append("サブ2冠以上+10")
+        if is_same_dist:
+            at_boost_pt += 10.0; at_boost_reasons.append("同距離0m+10")
+        if wt_440_519:
+            at_boost_pt += 8.0; at_boost_reasons.append("馬体440-519kg+8")
+
+    is_at_base = (base_shiba_arm or base_dirt_tua or base_dirt_arm) and (not is_fup1_dead_for_at)
+    is_at_gold = is_at_base and (at_boost_pt >= 18.0)
+    if fup_val >= 5:
+        at_fup_role = "👑堅実軸(Fup5+)"
+    elif fup_val in [2, 3]:
+        at_fup_role = "💣爆弾特注(Fup2-3)"
+    else:
+        at_fup_role = "⭐標準特注(Fup4)"
+
+    if is_at_gold:
+        badges.append(f"<span class='badge-v24-gold'>⭐厳選AT特注({at_boost_pt:.0f}pt)</span>")
+
     is_arms_exempt_cand = (arm_val >= 120.0) or is_asym_arm
-    danger_res = evaluate_danger_horse_v261(row, is_sss=is_sss, is_arms_exempt=is_arms_exempt_cand)
+    is_dirt_tua1_exempt_cand = (track == 'ダ') and (tua_rk == 1)
+    danger_res = evaluate_danger_horse_v261(
+        row,
+        is_sss=is_sss,
+        is_arms_exempt=is_arms_exempt_cand,
+        is_dirt_tua1_exempt=is_dirt_tua1_exempt_cand,
+    )
     score += danger_res['danger_score']
     if danger_res['danger_badges_html']:
         badges.append(danger_res['danger_badges_html'])
@@ -1590,7 +1701,7 @@ def evaluate_horse_v261(row):
             '🏆継続Fup', '🔥テンFup', '💣ダ食', '👑F72', '⚡F-S', '🎯ダTUA', '🔄非対称ARMS1', 'SSS級',
             '💎C馬×ARMS3', '🔮特注印N/M', '🧬種牡馬×指数特注', '🏟️コース巧者', '⚙️サブ指数連動',
             '📏芝大幅短縮', '🔄同馬番2戦目', '💣大穴黄金クロス', '✅検証本物',
-            '🚀F大抜出', '🚀F抜出', '💎中穴妙味', '🌟大枠特注'
+            '🚀F大抜出', '🚀F抜出', '💎中穴妙味', '🌟大枠特注', '🐎V2.9芝特化', '🐎V2.9ダ特化', '⭐厳選AT特注'
         ]
     )
 
@@ -1625,6 +1736,11 @@ def evaluate_horse_v261(row):
         'race_n_entry': r_n_entry,
         'is_f_dango': is_f_dango,
         'is_mid_hole_ev': is_mid_hole_ev,
+        'is_v29_sire_at': is_v29_shiba_sire or is_v29_dirt_sire,
+        'at_boost_pt': round(at_boost_pt, 1) if is_at_base else 0.0,
+        'is_at_gold': is_at_gold,
+        'at_fup_role': at_fup_role if is_at_gold else '',
+        'at_boost_reasons': ' / '.join(dict.fromkeys(at_boost_reasons)) if is_at_gold else '',
     })
 
 
@@ -1704,7 +1820,7 @@ bin_name = get_current_cushion_bin_name(c_val)
 
 st.markdown(
     f"<div class='date-header-badge'>📅 データ: {active_source_label} | "
-    f"🏟️ {active_venue} 芝クッション値: {c_val:.1f} ({bin_name}: {band_str}) | V2.8.1 最適化危険馬判定稼働中</div>",
+    f"🏟️ {active_venue} 芝クッション値: {c_val:.1f} ({bin_name}: {band_str}) | V2.9 最適化危険馬判定稼働中</div>",
     unsafe_allow_html=True,
 )
 
@@ -1887,8 +2003,62 @@ def analyze_race_and_tickets_v261(race_df):
         v27_tags.append(f"⚠️ F団子警戒({r_n_entry}頭×SD{r_f_std:.1f})")
     v27_banner_str = " | ".join(v27_tags)
 
+    # ★ V2.9 厳選ARMS/TUA特注パック（S1: 特注1頭軸流し / S2: F1・S1×特注クロス3連複）
+    v29_at_pack = None
+    if 'is_at_gold' in race_df.columns:
+        gold_df = race_df[race_df['is_at_gold']].sort_values(['at_boost_pt', 'ARM', 'TUA'], ascending=[False, False, False])
+        if not gold_df.empty:
+            ok_pool = race_df[~((race_df['Fup2'].round() == 1) & (race_df['F'] < 65.0) & (~race_df['is_sss_level']))]
+            if len(ok_pool) < 5:
+                ok_pool = race_df.copy()
+
+            f_top3 = [int(x) for x in ok_pool.sort_values(['F順位', 'F'], ascending=[True, False])['馬番'].tolist()[:3]]
+            s_top3 = [int(x) for x in ok_pool.sort_values(['S順位', 'S'], ascending=[True, False])['馬番'].tolist()[:3]]
+            ket_top2 = [int(x) for x in ok_pool.sort_values(['血統連順位', '血統連'], ascending=[True, False])['馬番'].tolist()[:2]]
+            bal_top2 = [int(x) for x in ok_pool.sort_values(['バランス順位', 'バランス'], ascending=[True, False])['馬番'].tolist()[:2]]
+
+            gold_list = [int(x) for x in gold_df['馬番'].tolist()[:2]]
+            top_gold = gold_df.iloc[0]
+            top_g_u = int(top_gold['馬番'])
+
+            fs_partners = []
+            for u in ([f_top3[0]] if f_top3 else []) + ([s_top3[0]] if s_top3 else []) + f_top3[1:3] + s_top3[1:2]:
+                if u not in fs_partners:
+                    fs_partners.append(u)
+
+            s1_um_opp = [u for u in fs_partners if u != top_g_u][:4]
+            c3_common = []
+            for u in gold_list + f_top3 + s_top3 + ket_top2 + bal_top2:
+                if u not in c3_common:
+                    c3_common.append(u)
+                if len(c3_common) >= 7:
+                    break
+
+            fs_axis2 = []
+            for u in ([f_top3[0]] if f_top3 else []) + ([s_top3[0]] if s_top3 else []):
+                if u not in fs_axis2:
+                    fs_axis2.append(u)
+
+            s2_sp_combos = {
+                tuple(sorted((a, b, c)))
+                for a in fs_axis2 for b in gold_list for c in c3_common
+                if len({a, b, c}) == 3
+            }
+
+            v29_at_pack = {
+                'gold_df': gold_df,
+                'top_gold': top_gold,
+                'gold_list': gold_list,
+                's1_um_opp': s1_um_opp,
+                's2_c1': fs_axis2,
+                's2_c2': gold_list,
+                's2_c3': c3_common,
+                's2_pts': len(s2_sp_combos),
+            }
+
     return {
         'r_sorted': r_sorted,
+        'v29_at_pack': v29_at_pack,
         'auto_excluded_df': auto_excluded_df,
         'race_f_std': r_f_std,
         'race_f_diff12': r_f_diff12,
@@ -1984,7 +2154,7 @@ with tab_race:
 
     st.markdown(
         f"<div class='recom-panel-go'>"
-        f"<div class='recom-title-go'>📋 推奨馬ピックアップ（V2.8.1 最適化危険馬判定ロジック）</div>"
+        f"<div class='recom-title-go'>📋 推奨馬ピックアップ（V2.9 最適化危険馬判定ロジック）</div>"
         f"<div class='recom-row'>🥇 <strong>◎ 本命（1着狙い）</strong>: <span class='recom-val-num'>{int(pw['馬番'])}番 {pw['馬名']}</span>（総合: {pw['v25_score']:.1f}pt / F:{pw['F']:.0f}[{int(pw['F順位'])}位] / Fup:{int(pw['Fup2'])}点 / 枠{int(pw['枠番'])}）</div>"
         f"<div class='recom-row'>🛡️ <strong>◯ 対抗（連対軸）</strong>: <span class='recom-val-num'>{int(pa['馬番'])}番 {pa['馬名']}</span>（総合: {pa['v25_score']:.1f}pt / F:{pa['F']:.0f} / ARMS:{pa['ARM']:.0f}）</div>"
         f"<div class='recom-row'>💣 <strong>🔥 特注紐穴</strong>: <span class='recom-val-num'>{himo_text}</span></div>"
@@ -1993,7 +2163,7 @@ with tab_race:
         unsafe_allow_html=True,
     )
 
-    st.markdown("### 🐎 出走馬詳細カルテ（全11指数・V2.5特注・V2.8.1危険判定）")
+    st.markdown("### 🐎 出走馬詳細カルテ（全11指数・V2.5特注・V2.9危険判定）")
     sort_opt = st.selectbox(
         "🔄 カルテ並び替え",
         ['V2.5総合スコア順', '馬番順', 'F指数順', 'Fup点数順', 'ARMS指数順', 'TUA指数順', 'S指数順', 'コース連動順', '血統連動順'],
@@ -2145,7 +2315,7 @@ with tab_ticket:
 
     st.markdown(
         f"<div class='recom-panel-go'>"
-        f"<div class='recom-title-go'>🎫 V2.8.1ハイブリッド馬券パック（{opts2.get(cur_race_uid_t, cur_race_uid_t)}）</div>"
+        f"<div class='recom-title-go'>🎫 V2.9ハイブリッド馬券パック（{opts2.get(cur_race_uid_t, cur_race_uid_t)}）</div>"
         f"<div class='recom-block'><strong>🥇 単勝（本線）</strong>: <span class='recom-val-num'>{int(pw_t['馬番'])}番 {pw_t['馬名']}</span>（総合スコア: {pw_t['v25_score']:.1f}pt）</div>"
         f"<div class='recom-block'><strong>🎯 馬連・馬単（1〜4点）</strong>: 軸 <span class='recom-val-num'>{int(pw_t['馬番'])}番</span> → 相手 <span class='recom-val-num'>[{', '.join(str(x) for x in res_t['rec_c2'] if x != int(pw_t['馬番']))}]</span></div>"
         f"<div class='recom-block'><strong>🛡️ ワイド（堅実・穴抑え）</strong>: <span class='recom-val-num'>{wide_str}</span></div>"
@@ -2158,6 +2328,35 @@ with tab_ticket:
         f"</div>",
         unsafe_allow_html=True,
     )
+
+    # ★ V2.9 厳選ARMS/TUA特注パック（該当馬出現レースのみ自動表示）
+    at_pack = res_t.get('v29_at_pack')
+    if at_pack is not None:
+        tg = at_pack['top_gold']
+        s1_opp_str = ", ".join(str(x) for x in at_pack['s1_um_opp'])
+        s2_c1_str = ", ".join(str(x) for x in at_pack['s2_c1'])
+        s2_c2_str = ", ".join(str(x) for x in at_pack['s2_c2'])
+        s2_c3_str = ", ".join(str(x) for x in at_pack['s2_c3'])
+        gold_lines_html = "".join(
+            f"<div style='font-size:13px; margin-bottom:4px; color:#fef3c7;'>"
+            f"・<strong>{int(gr['馬番'])}番 {gr['馬名']}</strong> "
+            f"<span class='badge-v24-gold'>{gr['at_fup_role']}</span> "
+            f"(裏付け:{gr['at_boost_pt']:.0f}pt / {int(gr['人気'])}人気 / ARMS:{gr['ARM']:.0f} / TUA:{gr['TUA']:.0f} / Fup:{int(gr['Fup2'])}点)"
+            f"<br><span style='color:#cbd5e1; font-size:12px; margin-left:10px;'>根拠: {gr['at_boost_reasons']}</span>"
+            f"</div>"
+            for _, gr in at_pack['gold_df'].head(2).iterrows()
+        )
+        st.markdown(
+            f"<div class='recom-panel-go' style='border-color:#f59e0b; background:linear-gradient(135deg, #1c1917 0%, #292524 100%);'>"
+            f"<div class='recom-title-go' style='color:#fbbf24; border-bottom-color:#78350f;'>⭐ V2.9 厳選ARMS/TUA特注パック（回収率特化・自動抽出）</div>"
+            f"<div class='recom-block' style='border-color:rgba(245,158,11,0.35);'>{gold_lines_html}</div>"
+            f"<div class='recom-block'><strong>🎯 S1【特注1頭軸 流し】（回収率最優先）</strong>:<br>"
+            f"単勝: <span class='recom-val-num'>{int(tg['馬番'])}番 {tg['馬名']}</span> ＋ 馬連流し: <span class='recom-val-num'>{int(tg['馬番'])}</span> → <span class='recom-val-num'>[{s1_opp_str}]</span>（F1〜3・S1〜2へ{len(at_pack['s1_um_opp'])}点）</div>"
+            f"<div class='recom-block'><strong>🔥 S2【F/S × 特注 クロス3連複】（計{at_pack['s2_pts']}点・少点数高配当）</strong>:<br>"
+            f"1列目(F1/S1): <span class='recom-val-num'>[{s2_c1_str}]</span> − 2列目(厳選特注): <span class='recom-val-num'>[{s2_c2_str}]</span> − 3列目(+血統連/バランス): <span class='recom-val-num'>[{s2_c3_str}]</span></div>"
+            f"</div>",
+            unsafe_allow_html=True,
+        )
 
     st.markdown("#### 📌 フォーメーション選出馬ステータス")
     pick_nums = res_t['rec_c3']
@@ -2186,12 +2385,14 @@ with tab_ticket:
 # TAB 3: 🔍 V2.5特注一覧（全開催場・全レース横断抽出）
 # ------------------------------------------------------------------------------
 with tab_special:
-    st.markdown("### 🔍 本日のV2.5/V2.8.1 クロス＆特注馬・危険馬 横断ピックアップ")
+    st.markdown("### 🔍 本日のV2.5/V2.9 クロス＆特注馬・危険馬 横断ピックアップ")
 
     badge_filter = st.selectbox(
         "🏷️ カテゴリ絞り込み",
         [
             "すべて表示（特注全馬）",
+            "⭐ V2.9 厳選ARMS/TUA特注馬（特注パック対象）",
+            "🐎 V2.9 芝/ダ特化種牡馬 × ARMS/TUA",
             "🌟 V2.8 大枠特注5条件（芝ARMS120+/芝短S1等）",
             "🚀 V2.8 抜出・中穴妙味（F差7+ / SD大×F1）",
             "🚨 危険・激危険馬（完全消し・評価下げ）",
@@ -2207,7 +2408,11 @@ with tab_special:
         key="v25_special_filter",
     )
 
-    if badge_filter == "🌟 V2.8 大枠特注5条件（芝ARMS120+/芝短S1等）":
+    if badge_filter == "⭐ V2.9 厳選ARMS/TUA特注馬（特注パック対象）":
+        special_df = df_work[df_work['is_at_gold']].sort_values(['at_boost_pt', 'v25_score'], ascending=[False, False]).copy()
+    elif badge_filter == "🐎 V2.9 芝/ダ特化種牡馬 × ARMS/TUA":
+        special_df = df_work[df_work['is_v29_sire_at']].sort_values(['v25_score', 'ARM'], ascending=[False, False]).copy()
+    elif badge_filter == "🌟 V2.8 大枠特注5条件（芝ARMS120+/芝短S1等）":
         special_df = df_work[df_work['v25_badges_html'].str.contains('🌟大枠特注', na=False)].sort_values(['v25_score', 'F'], ascending=[False, False]).copy()
     elif badge_filter == "🚀 V2.8 抜出・中穴妙味（F差7+ / SD大×F1）":
         special_df = df_work[df_work['v25_badges_html'].str.contains('🚀F大抜出|🚀F抜出|💎中穴妙味', na=False)].sort_values(['v25_score', 'F'], ascending=[False, False]).copy()
