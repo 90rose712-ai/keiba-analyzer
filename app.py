@@ -2629,12 +2629,17 @@ with tab_race:
         else:
             danger_pill_html = "" 
 
+        ai_pill_html = (
+            f"<span class='{'score-pill-ai-top' if int(h['ai_rank']) == 1 else 'score-pill-ai'}'>🤖AI {int(h['ai_rank'])}位: {h['ai_p_win']:.1f}%</span>"
+            if h.get('ai_active', False) else ""
+        )
+
         st.markdown(
             f"<div class='{card_cls}'>"
             f"<div class='horse-card-header'>"
             f"<span class='race-badge-title'>{u_no}番</span>"
             f"<span class='horse-card-title'>{h['馬名']}</span>"
-            (f"<span class='{'score-pill-ai-top' if int(h['ai_rank'])==1 else 'score-pill-ai'}'>🤖AI {int(h['ai_rank'])}位: {h['ai_p_win']:.1f}%</span>" if h.get('ai_active', False) else "") +
+            f"{ai_pill_html}"
             f"<span class='score-pill'>総合: {h['v25_score']:.1f}pt</span>"
             f"{danger_pill_html}"
             f"<span style='color:#94a3b8; font-size:13px;'>（{int(h['人気'])}人気 / {int(h['枠番'])}枠 / {h['騎手']}{tennori_tag} / {h['調教師']} / 前体重:{weight_disp} / 距離差:{dd_disp}）</span>"
@@ -2908,12 +2913,16 @@ with tab_special:
                 d_pill = f"<span class='score-pill-danger'>🚨{sh['danger_short']} {int(sh['danger_score'])}pt</span>"
             else:
                 d_pill = ""
+            ai_pill_sh = (
+                f"<span class='score-pill-ai'>🤖AI {int(sh['ai_rank'])}位: {sh['ai_p_win']:.1f}%</span>"
+                if sh.get('ai_active', False) else ""
+            )
             st.markdown(
                 f"<div class='{card_s_cls}' style='padding:12px 15px; margin-bottom:10px;'>"
                 f"<div class='horse-card-header'>"
                 f"<span class='race-badge-title'>{sh['race_uid']} ({sh['track']}{sh['dist']}m)</span>"
                 f"<span class='horse-card-title'>{int(sh['馬番'])}番 {sh['馬名']}</span>"
-                (f"<span class='score-pill-ai'>🤖AI {int(sh['ai_rank'])}位: {sh['ai_p_win']:.1f}%</span>" if sh.get('ai_active', False) else "") +
+                f"{ai_pill_sh}"
                 f"<span class='score-pill'>総合: {sh['v25_score']:.1f}pt</span>"
                 f"{d_pill}"
                 f"<span style='color:#94a3b8; font-size:13px;'>({int(sh['人気'])}人気 / {sh['騎手']} / F:{sh['F']:.0f} / Fup:{int(sh['Fup2'])} / ARMS:{sh['ARM']:.0f})</span>"
