@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-st.set_page_config(page_title="JRA競馬予想 V3.2.2（最強3強・完全対応版）", page_icon="🏇", layout="wide")
+st.set_page_config(page_title="JRA競馬予想 V3.3（頭数補正SD・完全対応版）", page_icon="🏇", layout="wide")
 
 st.markdown("""
 <style>
@@ -24,7 +24,7 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 # =========================================================
-# 1. レイアウト定義（旧51列・新GAS51列の両対応）
+# 1. レイアウト定義 & 頭数補正SD基準テーブル（Train 2022-2024実測）
 # =========================================================
 COLS_OLD_51 = [
     '日付', '場R', 'クラス', '芝ダ', '距離', '馬番', 'ブリンカー', '馬名', '所属記号', '調教師', '騎手',
@@ -45,6 +45,39 @@ COLS_NEW_GAS_51 = [
     '種牡馬', '前芝ダ', '今芝ダ', '前走脚質', '間隔', '距離差', '前走馬体重', '前走着順', '前走騎手', '結果着順',
     '母父名', '誕生日', '前走着差', '前走上3F順位'
 ]
+
+# 予定頭数枠(8..18)ごとの (平均SD, 標準偏差) - Train 2022-2024 固定基準
+F_SD_NORM = {
+    8:  (10.6565, 3.8656),
+    9:  (12.0745, 3.7063),
+    10: (12.5992, 3.4187),
+    11: (13.2187, 3.3182),
+    12: (13.7702, 3.3351),
+    13: (14.5478, 3.1182),
+    14: (14.9716, 3.1848),
+    15: (15.9746, 2.6527),
+    16: (16.3868, 2.6983),
+    17: (16.1420, 3.0762),
+    18: (16.7782, 2.6277),
+}
+
+ARMS_SD_NORM = {
+    8:  (17.4485, 6.5759),
+    9:  (18.2844, 6.3055),
+    10: (19.3842, 5.9903),
+    11: (19.8841, 6.0750),
+    12: (20.5026, 5.9800),
+    13: (20.9348, 6.0379),
+    14: (21.0161, 5.9030),
+    15: (22.4945, 5.7505),
+    16: (22.6420, 6.0938),
+    17: (21.8458, 6.8043),
+    18: (23.9978, 6.3421),
+}
+
+# Train(2022-2024) 固定境界値（頭数補正SD偏差値）
+F_SD_Z_Q40, F_SD_Z_Q60 = 49.17, 53.70
+A_SD_Z_Q40, A_SD_Z_Q60 = 47.91, 52.67
 
 BMS_COURSE_BONUS = {
     ('スペシャルウィーク', '阪ダ1400'), ('スペシャルウィーク', '京ダ1800'),
@@ -209,7 +242,52 @@ def load_integrated_csv(file_or_path):
     df['枠番'] = df.groupby('レースキー', sort=False)['馬番'].transform(parse_waku)
     df['馬ID_表示'] = df['場R_k'] + ' ' + df['馬番'].astype(int).astype(str) + '番 ' + df['馬名'].astype(str)
 
-    # 取消・除外馬のみ除外（発走前の元順位は繰り上げない）
+    # =====================================================
+    # 取消除外前（全予定馬ベース）でレース内SD・頭数補正SD偏差値・新SDランクを確定
+    # =====================================================
+    grp_all = df.groupby('レースキー', sort=False)
+    df['予定頭数'] = grp_all['馬番'].transform('count')
+    df['F_sd'] = grp_all['F指数'].transform(lambda s: s.dropna().std(ddof=0))
+    df['ARMS_sd'] = grp_all['ARMS指数'].transform(lambda s: s.dropna().std(ddof=0))
+
+    # F差（F1位 - F2位）
+    f_sorted = df.sort_values(['レースキー', 'F指数'], ascending=[True, False])
+    f_top2 = f_sorted.groupby('レースキー')['F指数'].agg(
+        f1=lambda s: s.iloc[0] if len(s) >= 1 else np.nan,
+        f2=lambda s: s.iloc[1] if len(s) >= 2 else np.nan
+    )
+    f_top2['F差'] = f_top2['f1'] - f_top2['f2']
+    df = df.merge(f_top2[['F差']], on='レースキー', how='left')
+
+    # 頭数補正SD偏差値（Zスコア）
+    bin_n = df['予定頭数'].clip(lower=8, upper=18).astype(int)
+    f_mu = bin_n.map({k: v[0] for k, v in F_SD_NORM.items()})
+    f_sg = bin_n.map({k: v[1] for k, v in F_SD_NORM.items()})
+    a_mu = bin_n.map({k: v[0] for k, v in ARMS_SD_NORM.items()})
+    a_sg = bin_n.map({k: v[1] for k, v in ARMS_SD_NORM.items()})
+    df['F_sd_z'] = (50.0 + 10.0 * (df['F_sd'] - f_mu) / f_sg).round(1)
+    df['ARMS_sd_z'] = (50.0 + 10.0 * (df['ARMS_sd'] - a_mu) / a_sg).round(1)
+
+    # F1位 == ARMS1位 一致判定（全予定馬ベース）
+    f1_map = df[df['F順'] == 1].groupby('レースキー')['馬番'].apply(set).to_dict()
+    a1_map = df[df['ARMS順'] == 1].groupby('レースキー')['馬番'].apply(set).to_dict()
+    df['F1_eq_A1'] = [len(f1_map.get(k, set()) & a1_map.get(k, set())) > 0 for k in df['レースキー']]
+
+    # 新4段階SD信頼度ランク（S / A / B / C）＋ 新馬別枠
+    is_sh = df['クラス'].astype(str).str.contains('新馬')
+    df['SD信頼ランク'] = np.select(
+        [
+            is_sh,
+            df['F1_eq_A1'] & (df['ARMS_sd_z'] >= A_SD_Z_Q60),
+            (df['ARMS_sd_z'] >= A_SD_Z_Q60) & ((df['F_sd_z'] >= F_SD_Z_Q60) | (df['F差'] >= 3.0)),
+            (df['ARMS_sd_z'] < A_SD_Z_Q40) & (df['F差'] <= 2.0),
+        ],
+        ['新馬', 'S', 'A', 'C'],
+        default='B'
+    )
+    df['is_Fhi_Alo'] = (~is_sh) & (df['F_sd_z'] >= F_SD_Z_Q60) & (df['ARMS_sd_z'] < A_SD_Z_Q40)
+
+    # 取消・除外馬のみ除外（発走前の元順位・SDランクは繰り上げ・再計算しない）
     df['結果文字'] = df['結果着順'].astype(str).str.strip()
     df = df[~df['結果文字'].isin(['消', '除'])].copy()
     return df.reset_index(drop=True), layout_name
@@ -297,16 +375,14 @@ def merge_training_csv(df, hanro_file=None, wood_file=None, weekend_hanro_file=N
     return df, hanro_hits, wood_hits, weekend_hits
 
 # =========================================================
-# 3. V3.2.2 最強3強・完全対応スコアリング
+# 3. V3.3 頭数補正SD・最強3強・完全対応スコアリング
 # =========================================================
-def calc_v322_scores(df, cushion_val=None, z11_confirmed_ids=None):
+def calc_v33_scores(df, cushion_val=None, z11_confirmed_ids=None):
     z11_confirmed_ids = set(z11_confirmed_ids or [])
 
     df['頭数'] = df.groupby('レースキー')['馬番'].transform('count')
     df['ARMS120頭数'] = df.groupby('レースキー')['ARMS指数'].transform(lambda s: (s >= 120).sum())
     df['同馬番鞍数'] = df.groupby(['日付_k', '騎手_k', '馬番'])['レースキー'].transform('count')
-    df['F_sd'] = df.groupby('レースキー')['F指数'].transform(lambda s: s.std(ddof=0))
-    df['ARMS_sd'] = df.groupby('レースキー')['ARMS指数'].transform(lambda s: s.std(ddof=0))
 
     # F3要件（①F>=66, ②F順<=3, ③F平均差上位20%）
     df['F平均'] = df.groupby('レースキー')['F指数'].transform('mean')
@@ -319,15 +395,6 @@ def calc_v322_scores(df, cushion_val=None, z11_confirmed_ids=None):
         + (df['F平均差順'] <= df['top20_lim']).astype(int)
     )
     df['F3評価'] = np.where(f3_cnt == 3, 'S', np.where(f3_cnt == 2, 'A', np.where(f3_cnt == 1, 'B', '-')))
-
-    # F能力断層（F1位 - F2位）
-    f_sorted = df.sort_values(['レースキー', 'F指数'], ascending=[True, False])
-    f_top2 = f_sorted.groupby('レースキー')['F指数'].agg(
-        f1=lambda s: s.iloc[0] if len(s) >= 1 else np.nan,
-        f2=lambda s: s.iloc[1] if len(s) >= 2 else np.nan
-    )
-    f_top2['F差'] = f_top2['f1'] - f_top2['f2']
-    df = df.merge(f_top2[['F差']], on='レースキー', how='left')
 
     scores, badges_list, tiers, top3_tags = [], [], [], []
     for _, r in df.iterrows():
@@ -365,6 +432,10 @@ def calc_v322_scores(df, cushion_val=None, z11_confirmed_ids=None):
         w1 = r['ウッド1F']
         w1_rk = r['ウッド1F順']
         f_gap = r['F差']
+        f_sd_z = r['F_sd_z']
+        a_sd_z = r['ARMS_sd_z']
+        sd_rank = r['SD信頼ランク']
+        is_fhi_alo = bool(r['is_Fhi_Alo'])
         horse_disp_id = r['馬ID_表示']
 
         is_shinba = '新馬' in cls
@@ -388,7 +459,7 @@ def calc_v322_scores(df, cushion_val=None, z11_confirmed_ids=None):
         if pd.notna(t_rk) and t_rk <= 3: sc += (4 - t_rk) * 6
 
         # =================================================
-        # 【第1階層】コア主力・最強3強・検証済み高回収パターン
+        # 【第1階層】最強3強・頭数補正SD特注・コア主力
         # =================================================
 
         # ★ 最強3強②：ダートで食う（京都ダ1200m特化 / 1勝〜重賞）
@@ -449,6 +520,20 @@ def calc_v322_scores(df, cushion_val=None, z11_confirmed_ids=None):
                 sc += 15
                 bg.append(('🔥Z11候補(体重増で確定)', 'b-purp'))
                 t3_tag.append('Z11候補')
+
+        # ★ V3.3追加：頭数補正SD特注（S級一致軸 / F大×A小ARMS1 / 非対称F小×A大ARMS1）
+        if sd_rank == 'S' and f_rk == 1 and a_rk == 1:
+            sc += 14
+            bg.append(('💎SD-S級一致軸(複60%)', 'b-gold'))
+            t3_tag.append('SD-S級一致軸')
+
+        if is_fhi_alo and a_rk == 1:
+            sc += (22 if turf == 'ダ' else 18)
+            bg.append(('🎯F大×A小ARMS1(単100%)', 'b-king'))
+            t3_tag.append('F大×A小ARMS1')
+        elif (not is_shinba) and pd.notna(f_sd_z) and pd.notna(a_sd_z) and (f_sd_z < F_SD_Z_Q40) and (a_sd_z >= A_SD_Z_Q60) and a_rk == 1:
+            sc += 20
+            bg.append(('🔄非対称ARMS1(頭数補正)', 'b-gold'))
 
         # 複勝率50%超＆高回収4条件（V3.2.1）
         if '森秀' in trainer and h_cls == 'A3':
@@ -617,26 +702,22 @@ def calc_v322_scores(df, cushion_val=None, z11_confirmed_ids=None):
                 sc += 6
                 bg.append(('福島芝短×S3×A1', 'b-grn'))
 
-        if pd.notna(r['F_sd']) and pd.notna(r['ARMS_sd']) and r['F_sd'] < 14.69 and r['ARMS_sd'] >= 24.75 and a_rk == 1:
-            sc += 22
-            bg.append(('🔄非対称ARMS1', 'b-gold'))
-
         scores.append(round(sc, 1))
         badges_list.append(bg)
         tiers.append('TOP' if sc >= 70 else ('HOLE' if sc >= 40 else ('BOMB' if sc >= 20 else 'LOW')))
         top3_tags.append(' / '.join(t3_tag))
 
-    df['V32スコア'] = scores
+    df['V33スコア'] = scores
     df['バッジ'] = badges_list
     df['ランク'] = tiers
-    df['最強3強'] = top3_tags
-    df['スコア順'] = df.groupby('レースキー')['V32スコア'].rank(ascending=False, method='min')
+    df['特注タグ'] = top3_tags
+    df['スコア順'] = df.groupby('レースキー')['V33スコア'].rank(ascending=False, method='min')
     return df
 
 # =========================================================
 # 4. 左サイドバー
 # =========================================================
-st.title("🏇 JRA競馬予想 V3.2.2（最強3強・完全対応版）")
+st.title("🏇 JRA競馬予想 V3.3（頭数補正SD・完全対応版）")
 
 def pick_csv(uploaded, keywords, exclude_keywords=None):
     if uploaded is not None:
@@ -682,7 +763,6 @@ df_tr, hanro_hits, wood_hits, wk_hits = merge_training_csv(
     df_raw, hanro_file=hanro_src, wood_file=wood_src, weekend_hanro_file=wk_hanro_src
 )
 
-# Z11候補馬（12週以上休み明け×坂路A3）の事前抽出
 z11_candidates = df_tr[(df_tr['間隔'] >= 12) & (df_tr['坂路分類'] == 'A3')]['馬ID_表示'].tolist()
 
 with st.sidebar:
@@ -699,40 +779,54 @@ with st.sidebar:
         z11_confirmed = []
 
     st.divider()
+    st.header("📐 新SD信頼度ランク絞込")
+    sd_rank_filter = st.multiselect(
+        "頭数補正SDランク（S/A/B/C/新馬）",
+        ["S", "A", "B", "C", "新馬"],
+        default=["S", "A", "B", "C", "新馬"]
+    )
+    only_fhi_alo = st.checkbox("🎯 F大×A小（ARMS1狙いR）のみ", value=False)
+
+    st.divider()
     st.header("🔍 基本指数検索欄")
     q_word = st.text_input("馬名・騎手・調教師・母父 検索", placeholder="例: ルメール / 森秀行")
     f_min = st.number_input("F指数 下限", value=0.0, step=5.0)
     arms_min = st.number_input("ARMS指数 下限", value=0.0, step=10.0)
     tua_min = st.number_input("TUA指数 下限", value=0.0, step=10.0)
     rank_max = st.selectbox("主要指数 順位上限（いずれか）", ["指定なし", "1位のみ", "2位以内", "3位以内", "5位以内"])
-    score_min = st.slider("V3.2.2スコア 下限", -60.0, 150.0, -60.0, 5.0)
+    score_min = st.slider("V3.3スコア 下限", -60.0, 160.0, -60.0, 5.0)
 
     st.divider()
-    st.header("✒️ 印検索欄")
+    st.header("✒️ 印・特注検索欄")
     mark_word = st.text_input("印欄キーワード（印1〜4）", placeholder="例: ◎, ○, ▲, C, 1")
     tier_filter = st.multiselect("ランク絞込", ["TOP", "HOLE", "BOMB", "LOW"], default=["TOP", "HOLE", "BOMB", "LOW"])
-    badge_word = st.text_input("バッジ・条件検索", placeholder="例: 最強, Z11, 森秀行, F70×TUA1")
-    only_top3 = st.checkbox("👑 最強3強 該当馬のみ表示", value=False)
+    badge_word = st.text_input("バッジ・条件検索", placeholder="例: 最強, F大×A小, Z11, 森秀行")
+    only_special = st.checkbox("👑 最強3強・SD特注 該当馬のみ表示", value=False)
     hide_fup1 = st.checkbox("Fup1（消し）を除外", value=False)
 
     st.divider()
     use_cv = st.checkbox("芝クッション値を適用する", value=False)
     cv_val = st.slider("当日クッション値", 6.5, 12.0, 9.5, 0.1, disabled=not use_cv)
 
-df = calc_v322_scores(
+df = calc_v33_scores(
     df_tr,
     cushion_val=(cv_val if use_cv else None),
     z11_confirmed_ids=z11_confirmed
 )
 
-top3_cnt = int((df['最強3強'] != '').sum())
+sp_cnt = int((df['特注タグ'] != '').sum())
+fhi_alo_races = df[df['is_Fhi_Alo']]['レースキー'].nunique()
 st.caption(
-    f"読込: `{src_label(main_src)}` [{layout_name}] | 👑最強3強該当: {top3_cnt}頭 | "
+    f"読込: `{src_label(main_src)}` [{layout_name}] | 👑特注該当: {sp_cnt}頭 | 🎯F大×A小対象R: {fhi_alo_races}R | "
     f"Fup2(1-7): {int(df['Fup2点'].notna().sum())}/{len(df)}件 | "
     f"坂路: {hanro_hits}件 | 土日坂路: {wk_hits}件 | ウッド: {wood_hits}件"
 )
 
 mask = pd.Series(True, index=df.index)
+if sd_rank_filter:
+    mask &= df['SD信頼ランク'].isin(sd_rank_filter)
+if only_fhi_alo:
+    mask &= df['is_Fhi_Alo']
 if q_word.strip():
     kw = q_word.strip().lower()
     mask &= (
@@ -750,7 +844,7 @@ if tua_min > 0:
 if rank_max != "指定なし":
     lim = {"1位のみ": 1, "2位以内": 2, "3位以内": 3, "5位以内": 5}[rank_max]
     mask &= (df['F順'] <= lim) | (df['S順'] <= lim) | (df['ARMS順'] <= lim) | (df['TUA順'] <= lim)
-mask &= df['V32スコア'] >= score_min
+mask &= df['V33スコア'] >= score_min
 
 if mark_word.strip():
     mw = mark_word.strip().lower()
@@ -760,8 +854,8 @@ if tier_filter:
 if badge_word.strip():
     bw = badge_word.strip().lower()
     mask &= df['バッジ'].apply(lambda bg: any(bw in t.lower() for t, _ in bg))
-if only_top3:
-    mask &= (df['最強3強'] != '')
+if only_special:
+    mask &= (df['特注タグ'] != '')
 if hide_fup1:
     mask &= ~(df['Fup2点'] == 1)
 
@@ -788,17 +882,19 @@ if not races:
 if 'sel_race' not in st.session_state or st.session_state['sel_race'] not in races:
     st.session_state['sel_race'] = races[0]
 
-tab1, tab2, tab3, tab4 = st.tabs(["📊 レース別", "🎯 全R狙い目＆調教", "🎫 馬券パック", "🔎 検索結果一覧"])
+tab1, tab2, tab3, tab4 = st.tabs(["📊 レース別", "🎯 全R狙い目＆SD特注", "🎫 馬券パック", "🔎 検索結果一覧"])
 
 with tab1:
     sel = st.pills("レース選択", races, default=st.session_state['sel_race'], key="p_tab1")
     if sel:
         st.session_state['sel_race'] = sel
-    sub = df_view[df_view['場R_k'] == st.session_state['sel_race']].sort_values('V32スコア', ascending=False)
+    sub = df_view[df_view['場R_k'] == st.session_state['sel_race']].sort_values('V33スコア', ascending=False)
     r0 = sub.iloc[0]
     dist_txt = f"{int(r0['距離'])}m" if pd.notna(r0['距離']) else ""
     gap_txt = f" | F差:{r0['F差']:.1f}" if pd.notna(r0['F差']) else ""
-    st.subheader(f"{r0['日付_k']} {r0['場R_k']} {r0['クラス']} {r0['芝ダ']}{dist_txt}（{len(sub)}頭{gap_txt}）")
+    sd_txt = f"SD:{r0['SD信頼ランク']} (F_z:{fmt_num(r0['F_sd_z'], '{:.1f}')} / A_z:{fmt_num(r0['ARMS_sd_z'], '{:.1f}')})"
+    st.subheader(f"{r0['日付_k']} {r0['場R_k']} {r0['クラス']} {r0['芝ダ']}{dist_txt}（{len(sub)}頭）")
+    st.caption(f"📐 **{sd_txt}**{gap_txt}" + (" ｜ 🎯 **F大×A小（ARMS1単勝＋馬連F1〜4位流し推奨R）**" if bool(r0['is_Fhi_Alo']) else ""))
 
     for _, row in sub.iterrows():
         cls_css = {'TOP': 'horse-card-top', 'HOLE': 'horse-card-hole', 'BOMB': 'horse-card-bomb'}.get(row['ランク'], 'horse-card-low')
@@ -818,7 +914,7 @@ with tab1:
         <div class="{cls_css}">
           <b>{w_txt}枠 {u_txt}番 {row['馬名']}</b>{mark_txt}
           （{row['騎手']} / {row['調教師']} / 母父:{row['母父名']}）
-          <span style="float:right;font-size:16px;font-weight:700;">{row['V32スコア']} pt</span><br>
+          <span style="float:right;font-size:16px;font-weight:700;">{row['V33スコア']} pt</span><br>
           <span style="font-size:12px;opacity:0.9;">
             F:{fmt_num(row['F指数'])}({fmt_num(row['F順'])})[{row['F3評価']}] / S:{fmt_num(row['S指数'])}({fmt_num(row['S順'])}) /
             ARMS:{fmt_num(row['ARMS指数'])}({fmt_num(row['ARMS順'])}) / TUA:{fmt_num(row['TUA指数'])}({fmt_num(row['TUA順'])}) /
@@ -830,45 +926,71 @@ with tab1:
         """, unsafe_allow_html=True)
 
 with tab2:
-    st.subheader("👑 本日の最強3強 該当馬")
-    t3_picks = df_view[df_view['最強3強'] != ''].sort_values('V32スコア', ascending=False)
-    if t3_picks.empty:
-        st.info("選択範囲に最強3強の該当馬はありません。")
+    st.subheader("👑 本日の最強3強・頭数補正SD特注 該当馬")
+    sp_picks = df_view[df_view['特注タグ'] != ''].sort_values('V33スコア', ascending=False)
+    if sp_picks.empty:
+        st.info("選択範囲に該当馬はありません。")
     else:
-        t3_cols = ['日付_k', '場R_k', 'クラス', '芝ダ', '距離', '枠番', '馬番', '馬名', '最強3強', 'V32スコア', 'F指数', 'S順', '間隔', '坂路分類']
-        st.dataframe(t3_picks[t3_cols], use_container_width=True, hide_index=True)
+        sp_cols = ['日付_k', '場R_k', 'SD信頼ランク', 'クラス', '芝ダ', '距離', '枠番', '馬番', '馬名', '特注タグ', 'V33スコア', 'F指数', 'ARMS指数', 'S順', '坂路分類']
+        st.dataframe(sp_picks[sp_cols], use_container_width=True, hide_index=True)
 
     st.divider()
-    st.subheader("🎯 全R狙い目（V3.2.2スコア60pt以上）")
-    picks = df_view[df_view['V32スコア'] >= 60].sort_values('V32スコア', ascending=False)
+    st.subheader("🎯 全R狙い目（V3.3スコア60pt以上）")
+    picks = df_view[df_view['V33スコア'] >= 60].sort_values('V33スコア', ascending=False)
     if picks.empty:
         st.info("該当馬はありません。")
     else:
-        cols = ['日付_k', '場R_k', '芝ダ', '距離', '馬番', '馬名', '最強3強', '騎手', 'V32スコア', 'F指数', 'F3評価', 'S順', 'ARMS指数', 'TUA指数', 'Fup2表示', '坂路分類', '土日坂路', 'ウッド1F']
+        cols = ['日付_k', '場R_k', 'SD信頼ランク', '芝ダ', '距離', '馬番', '馬名', '特注タグ', '騎手', 'V33スコア', 'F指数', 'F3評価', 'S順', 'ARMS指数', 'TUA指数', 'Fup2表示', '坂路分類', '土日坂路', 'ウッド1F']
         st.dataframe(picks[cols], use_container_width=True, hide_index=True)
 
 with tab3:
     sel3 = st.pills("対象レース切替", races, default=st.session_state['sel_race'], key="p_tab3")
     if sel3:
         st.session_state['sel_race'] = sel3
-    sub3 = df_view[df_view['場R_k'] == st.session_state['sel_race']].sort_values('V32スコア', ascending=False)
-    top_u = [int(x) for x in sub3['馬番'].dropna().head(6).tolist()]
-    st.subheader(f"🎫 {st.session_state['sel_race']} 推奨フォーメーション")
+    # 馬券パックは該当レースの全実出走馬を参照（フィルタで相手が欠けないようにdf本体から取得）
+    sub3_all = df[(df['日付_k'] == sel_date) & (df['場R_k'] == st.session_state['sel_race'])].sort_values('V33スコア', ascending=False)
+    r3 = sub3_all.iloc[0]
+    top_u = [int(x) for x in sub3_all['馬番'].dropna().head(6).tolist()]
 
-    if not sub3.empty and sub3.iloc[0]['最強3強']:
-        tag_str = sub3.iloc[0]['最強3強']
-        if 'F72×ダ8枠' in tag_str:
-            st.success("👑 **最強3強①（F72×ダート8枠）軸**：勝率50%超の鉄板級。単勝＋馬連＋3連単1着固定（12点パック）が最有力です。")
-        elif '京都ダ1200' in tag_str:
-            st.success("💣 **最強3強②（京都ダ1200ダ食）軸**：改修後単回収184%ゾーン。単勝・馬連を厚めに勝負できます。")
-        elif 'Z11確定' in tag_str:
-            st.success("🔥 **最強3強③（Z11確定）軸**：直近3年単回収130%超。単勝・複勝＋3連複軸での妙味が抜群です。")
-        elif 'Z11候補' in tag_str:
-            st.info("⚖️ **Z11候補あり**：当日馬体重が前走比プラスなら左サイドバーでチェックを入れてください（Z11確定へ昇格）。")
+    st.subheader(f"🎫 {st.session_state['sel_race']} 推奨フォーメーション（SDランク：{r3['SD信頼ランク']}）")
 
+    # 1) F大 × A小 専用ガイド（検証済み最適買い目）
+    if bool(r3['is_Fhi_Alo']):
+        a1_rows = sub3_all[sub3_all['ARMS順'] == 1].sort_values('F指数', ascending=False)
+        if not a1_rows.empty:
+            a1_u = int(a1_rows.iloc[0]['馬番'])
+            a1_name = a1_rows.iloc[0]['馬名']
+            f_partners = [int(u) for u in sub3_all.sort_values(['F指数', 'ARMS指数'], ascending=False)['馬番'].dropna().tolist() if int(u) != a1_u]
+            p3 = ', '.join(map(str, f_partners[:3]))
+            p4 = ', '.join(map(str, f_partners[:4]))
+            st.success(
+                f"🎯 **F大×A小 特注レース（頭数補正版：ARMS1単勝 通算100.3% / ダート105.2%）**\n\n"
+                f"* **単勝（主軸）**：`{a1_u}`番 {a1_name}（特に2〜6番人気で高期待値）\n"
+                f"* **馬連 3点流し（F1〜3位）**：`{a1_u}` ー `{p3}`\n"
+                f"* **馬連 4点流し（F1〜4位・推奨）**：`{a1_u}` ー `{p4}`\n"
+                f"* ※ARMS2〜4位流し・3連複は検証で低回収のため非推奨"
+            )
+
+    # 2) 最強3強・SD-S級ガイド
+    top1_tag = str(r3['特注タグ'])
+    if 'F72×ダ8枠' in top1_tag:
+        st.success("👑 **最強3強①（F72×ダート8枠）軸**：勝率50%超の鉄板級。単勝＋馬連＋3連単1着固定（12点パック）が最有力です。")
+    elif '京都ダ1200' in top1_tag:
+        st.success("💣 **最強3強②（京都ダ1200ダ食）軸**：改修後単回収184%ゾーン。単勝・馬連を厚めに勝負できます。")
+    elif 'Z11確定' in top1_tag:
+        st.success("🔥 **最強3強③（Z11確定）軸**：直近3年単回収130%超。単勝・複勝＋3連複軸での妙味が抜群です。")
+    elif 'Z11候補' in top1_tag:
+        st.info("⚖️ **Z11候補あり**：当日馬体重が前走比プラスなら左サイドバーでチェックを入れてください（Z11確定へ昇格）。")
+    elif r3['SD信頼ランク'] == 'S':
+        st.info("💎 **SD信頼度S級（F1=ARMS1一致×高ARMS_sd）**：3着内率約60%の高信頼レース。馬連・3連複の軸として堅実です。")
+    elif r3['SD信頼ランク'] == 'C':
+        st.warning("⚠️ **SD信頼度C級（拮抗レース）**：上位が僅差のため、特注根拠が薄い場合は見送りまたは少額抑えを推奨します。")
+
+    # 3) 標準フォーメーション
     if len(top_u) >= 6:
         u1, u2, u3, u4, u5, u6 = top_u[:6]
         st.markdown(f"""
+        **標準スコア順フォーメーション**
         * **馬連 3点パック**：`{u1}` ー `{u2}, {u3}, {u4}`
         * **馬連 4点パック**：`{u1}` ー `{u2}, {u3}, {u4}, {u5}`
         * **3連単 8点パック**：1・2着 `{u1} ⇄ {u2}` → 3着 `{u3}, {u4}, {u5}, {u6}`
@@ -879,5 +1001,5 @@ with tab3:
 
 with tab4:
     st.subheader(f"🔎 検索ヒット一覧（{len(df_f)}頭）")
-    cols4 = ['日付_k', '場R_k', '馬番', '馬名', '最強3強', '印_結合', '騎手', '母父名', 'ランク', 'V32スコア', 'F指数', 'F順', 'F3評価', 'ARMS指数', 'ARMS順', 'TUA指数', 'TUA順', 'コース連指数', 'バランス指数', '土日坂路']
-    st.dataframe(df_f.sort_values('V32スコア', ascending=False)[cols4], use_container_width=True, hide_index=True)
+    cols4 = ['日付_k', '場R_k', 'SD信頼ランク', 'F_sd_z', 'ARMS_sd_z', '馬番', '馬名', '特注タグ', '印_結合', '騎手', '母父名', 'ランク', 'V33スコア', 'F指数', 'F順', 'F3評価', 'ARMS指数', 'ARMS順', 'TUA指数', 'TUA順', 'コース連指数', 'バランス指数', '土日坂路']
+    st.dataframe(df_f.sort_values('V33スコア', ascending=False)[cols4], use_container_width=True, hide_index=True)
