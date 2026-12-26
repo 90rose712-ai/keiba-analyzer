@@ -28,7 +28,7 @@ COLS_NEW_GAS_51 = [
     '日付', '場R', 'クラス', '芝ダ', '距離', '馬番', 'ブリンカー', '馬名', '所属記号', '調教師', '騎手',
     '印1', '印2', '印3', '印4',
     'F指数', 'F順', 'S指数', 'S順', 'ARMS指数', 'ARMS順', 'TUA指数', 'TUA順',
-    'Fup2順', '坂路調指数', '坂路調順', '坂路血指数', '坂路血順', '時計血指数', '時計血順', 'シート2_8',
+    'Fup2点', '坂路調指数', '坂路調順', '坂路血指数', '坂路血順', '時計血指数', '時計血順', 'シート2_8',
     'コース連指数', 'コース連順', '血統連指数', '血統連順', 'バランス指数', 'バランス順',
     '種牡馬', '前芝ダ', '今芝ダ', '前走脚質', '間隔', '距離差', '前走馬体重', '前走着順', '前走騎手', '結果着順',
     '母父名', '誕生日', '前走着差', '前走上3F順位'
@@ -78,6 +78,13 @@ def read_csv_auto(file_or_path, header=None):
             continue
     return None
 
+def src_label(src):
+    if src is None:
+        return 'なし'
+    if isinstance(src, str):
+        return os.path.basename(src)
+    return getattr(src, 'name', 'uploaded.csv')
+
 def parse_waku(umaban_series):
     n = len(umaban_series)
     u = pd.to_numeric(umaban_series, errors='coerce').fillna(1).astype(int).values
@@ -126,31 +133,31 @@ def load_integrated_csv(file_or_path):
         for c in COLS_NEW_GAS_51[ncols:]:
             df[c] = np.nan
 
-    # ヘッダー行・空行の自動除外
     df = df[~df['場R'].astype(str).str.strip().isin(['場所R', '場R', 'nan', ''])].copy()
     df = df[pd.to_numeric(df['馬番'], errors='coerce').notna()].copy()
     if df.empty:
         return pd.DataFrame()
 
-    # 新GASのFup2指数は「Fup2順」列または「シート2_8」側に数値が入る場合があるため補完
     num_cols = [
         '距離', '馬番', 'F指数', 'F順', 'S指数', 'S順', 'ARMS指数', 'ARMS順', 'TUA指数', 'TUA順',
-        'Fup2順', '坂路調指数', '坂路調順', '坂路血指数', '坂路血順', '時計血指数', '時計血順', 'シート2_8',
+        'Fup2点', '坂路調指数', '坂路調順', '坂路血指数', '坂路血順', '時計血指数', '時計血順', 'シート2_8',
         'コース連指数', 'コース連順', '血統連指数', '血統連順', 'バランス指数', 'バランス順',
         '距離差', '前走馬体重', '誕生日', '前走着差', '前走上3F順位'
     ]
     for c in num_cols:
         df[c] = pd.to_numeric(df[c], errors='coerce')
 
-    # 印文字列の統合
+    # Fup2点数の補完（23列目の1..7を最優先し、欠損時のみ代替列を参照）
+    fup_raw = df['Fup2点'].where(df['Fup2点'].between(1, 7))
+    fup_alt = df['シート2_8'].where(df['シート2_8'].between(1, 7))
+    df['Fup2点'] = fup_raw.fillna(fup_alt)
+
     df['印_結合'] = (
         df[['印1', '印2', '印3', '印4']]
         .fillna('')
         .astype(str)
         .apply(lambda r: ' '.join([x.strip() for x in r if x.strip() and x.strip().lower() != 'nan']), axis=1)
     )
-    # 1〜7点のFup2点数相当を推定（Fup2順が1..7なら点数として参照）
-    df['Fup2点'] = df['Fup2順'].where(df['Fup2順'].between(1, 7), np.nan)
 
     zen = str.maketrans('０１２３４５６７８９', '0123456789')
     df['日付_k'] = df['日付'].astype(str).str.strip().str.replace(r'\.0$', '', regex=True)
@@ -171,19 +178,29 @@ def load_integrated_csv(file_or_path):
     df = df[~df['結果文字'].isin(['消', '除'])].copy()
     return df.reset_index(drop=True)
 
+def _find_col(cols, candidates):
+    for cand in candidates:
+        for c in cols:
+            if cand.lower() in str(c).lower():
+                return c
+    return None
+
 def merge_training_csv(df, hanro_file=None, wood_file=None):
     df['坂路4F'] = np.nan
     df['坂路2F'] = np.nan
     df['坂路1F'] = np.nan
     df['坂路分類'] = ''
+    hanro_hits = 0
+
     if hanro_file is not None:
         h = read_csv_auto(hanro_file, header=0)
         if h is not None and not h.empty:
-            nm_col = next((c for c in h.columns if '馬名' in str(c)), None)
-            t1_col = next((c for c in h.columns if str(c) in ('Time1', '4F', '坂路4F')), None)
-            l2_col = next((c for c in h.columns if str(c) in ('Lap2', '2F', '坂路2F')), None)
-            l1_col = next((c for c in h.columns if str(c) in ('Lap1', '1F', '坂路1F')), None)
+            nm_col = _find_col(h.columns, ['馬名', 'horse'])
+            t1_col = _find_col(h.columns, ['Time1', '坂路4F', '4F', '合計'])
+            l2_col = _find_col(h.columns, ['Lap2', '坂路2F', '2F'])
+            l1_col = _find_col(h.columns, ['Lap1', '坂路1F', '1F'])
             if nm_col and t1_col:
+                h = h.copy()
                 h['馬名_k'] = h[nm_col].apply(clean_name)
                 h['t1'] = pd.to_numeric(h[t1_col], errors='coerce')
                 h['l2'] = pd.to_numeric(h[l2_col], errors='coerce') if l2_col else np.nan
@@ -194,18 +211,22 @@ def merge_training_csv(df, hanro_file=None, wood_file=None):
                 df['坂路2F'] = df['馬名_k'].map(hm['l2'])
                 df['坂路1F'] = df['馬名_k'].map(hm['l1'])
                 df['坂路分類'] = [classify_hanro(l2, l1) for l2, l1 in zip(df['坂路2F'], df['坂路1F'])]
+                hanro_hits = int(df['坂路4F'].notna().sum())
 
     df['ウッド5F'] = np.nan
     df['ウッド4F'] = np.nan
     df['ウッド1F'] = np.nan
+    wood_hits = 0
+
     if wood_file is not None:
         w = read_csv_auto(wood_file, header=0)
         if w is not None and not w.empty:
-            nm_col = next((c for c in w.columns if '馬名' in str(c)), None)
-            w5_col = next((c for c in w.columns if str(c) in ('5F', 'ウッド5F')), None)
-            w4_col = next((c for c in w.columns if str(c) in ('4F', 'ウッド4F')), None)
-            w1_col = next((c for c in w.columns if str(c) in ('1F', 'ウッド1F')), None)
+            nm_col = _find_col(w.columns, ['馬名', 'horse'])
+            w5_col = _find_col(w.columns, ['ウッド5F', '5F', 'Time1'])
+            w4_col = _find_col(w.columns, ['ウッド4F', '4F'])
+            w1_col = _find_col(w.columns, ['ウッド1F', '1F', 'Lap1'])
             if nm_col and (w5_col or w4_col):
+                w = w.copy()
                 w['馬名_k'] = w[nm_col].apply(clean_name)
                 w['w5'] = pd.to_numeric(w[w5_col], errors='coerce') if w5_col else np.nan
                 w['w4'] = pd.to_numeric(w[w4_col], errors='coerce') if w4_col else np.nan
@@ -216,10 +237,11 @@ def merge_training_csv(df, hanro_file=None, wood_file=None):
                 df['ウッド5F'] = df['馬名_k'].map(wm['w5'])
                 df['ウッド4F'] = df['馬名_k'].map(wm['w4'])
                 df['ウッド1F'] = df['馬名_k'].map(wm['w1'])
+                wood_hits = int(df['ウッド5F'].notna().sum())
 
     df['坂路1F順'] = df.groupby('レースキー')['坂路1F'].rank(ascending=True, method='min')
     df['ウッド1F順'] = df.groupby('レースキー')['ウッド1F'].rank(ascending=True, method='min')
-    return df
+    return df, hanro_hits, wood_hits
 
 # =========================================================
 # 3. V3.1 3階層スコアリング
@@ -381,6 +403,25 @@ def calc_v31_scores(df, cushion_val=None):
 # =========================================================
 st.title("🏇 JRA競馬予想 V3.1-Pure（新GAS 51列・全ロジック）")
 
+def pick_csv(uploaded, keywords, exclude_keywords=None):
+    if uploaded is not None:
+        return uploaded
+    exclude_keywords = exclude_keywords or []
+    files = [
+        f for f in glob.glob("*.csv")
+        if all(k.lower() not in os.path.basename(f).lower() for k in exclude_keywords)
+        and any(k.lower() in os.path.basename(f).lower() for k in keywords)
+    ]
+    if not files:
+        return None
+    files.sort(key=lambda f: (
+        0 if '新gas' in os.path.basename(f).lower() else 1,
+        0 if '1227' in os.path.basename(f).lower() else 1,
+        -int(re.search(r'(\d{4})', os.path.basename(f)).group(1)) if re.search(r'(\d{4})', os.path.basename(f)) else 0,
+        os.path.basename(f)
+    ))
+    return files[0]
+
 with st.sidebar:
     st.header("📂 データ読込")
     up_main = st.file_uploader("全指数統合CSV（新GAS 51列）", type=["csv"])
@@ -398,7 +439,7 @@ with st.sidebar:
 
     st.divider()
     st.header("✒️ 印検索欄")
-    mark_word = st.text_input("印欄キーワード（印1〜4）", placeholder="例: ◎, ○, ▲, 1, 2")
+    mark_word = st.text_input("印欄キーワード（印1〜4）", placeholder="例: ◎, ○, ▲, C, 1")
     tier_filter = st.multiselect("ランク絞込", ["TOP", "HOLE", "BOMB", "LOW"], default=["TOP", "HOLE", "BOMB", "LOW"])
     badge_word = st.text_input("バッジ・条件検索", placeholder="例: ダ食, ARMS1, 坂路A3, Fup1")
     hide_fup1 = st.checkbox("Fup1（消し）を除外", value=False)
@@ -407,24 +448,9 @@ with st.sidebar:
     use_cv = st.checkbox("芝クッション値を適用する", value=False)
     cv_val = st.slider("当日クッション値", 6.5, 12.0, 9.5, 0.1, disabled=not use_cv)
 
-def find_latest_csv(exclude_keywords=None):
-    files = glob.glob("*.csv")
-    if exclude_keywords:
-        files = [f for f in files if all(k.lower() not in os.path.basename(f).lower() for k in exclude_keywords)]
-    def extract_date(fn):
-        m = re.search(r'(\d{4})', os.path.basename(fn))
-        return int(m.group(1)) if m else 0
-    return sorted(files, key=extract_date, reverse=True)
-
-main_src = up_main
-if main_src is None:
-    cands = [f for f in find_latest_csv(['坂路', 'ウッド', 'cushion', 'master', 'train', '全期間']) if '指数' in os.path.basename(f) or '統合' in os.path.basename(f)]
-    if cands:
-        main_src = cands[0]
-        st.caption(f"自動読込: `{os.path.basename(main_src)}`")
-
-hanro_src = up_hanro or (glob.glob("*坂路*.csv")[0] if glob.glob("*坂路*.csv") else None)
-wood_src = up_wood or (glob.glob("*ウッド*.csv")[0] if glob.glob("*ウッド*.csv") else None)
+main_src = pick_csv(up_main, ['新gas', '指数', '統合'], ['坂路', 'ウッド', 'cushion', 'master', 'train', '全期間'])
+hanro_src = pick_csv(up_hanro, ['坂路'], ['master', 'train'])
+wood_src = pick_csv(up_wood, ['ウッド'], ['master', 'train'])
 
 if main_src is None:
     st.info("左のサイドバーから `当日指数 - 1227新GAS.csv` をアップロードしてください。")
@@ -435,8 +461,13 @@ if df_raw.empty:
     st.error("有効な出走データが見つかりませんでした。")
     st.stop()
 
-df_tr = merge_training_csv(df_raw, hanro_file=hanro_src, wood_file=wood_src)
+df_tr, hanro_hits, wood_hits = merge_training_csv(df_raw, hanro_file=hanro_src, wood_file=wood_src)
 df = calc_v31_scores(df_tr, cushion_val=(cv_val if use_cv else None))
+
+st.caption(
+    f"読込: `{src_label(main_src)}` | Fup2有効: {int(df['Fup2点'].notna().sum())}/{len(df)}件 | "
+    f"坂路: `{src_label(hanro_src)}` ({hanro_hits}件) | ウッド: `{src_label(wood_src)}` ({wood_hits}件)"
+)
 
 # 検索フィルタ適用
 mask = pd.Series(True, index=df.index)
@@ -456,9 +487,7 @@ if tua_min > 0:
     mask &= df['TUA指数'].fillna(-1) >= tua_min
 if rank_max != "指定なし":
     lim = {"1位のみ": 1, "2位以内": 2, "3位以内": 3, "5位以内": 5}[rank_max]
-    mask &= (
-        (df['F順'] <= lim) | (df['S順'] <= lim) | (df['ARMS順'] <= lim) | (df['TUA順'] <= lim)
-    )
+    mask &= (df['F順'] <= lim) | (df['S順'] <= lim) | (df['ARMS順'] <= lim) | (df['TUA順'] <= lim)
 mask &= df['V31スコア'] >= score_min
 
 if mark_word.strip():
@@ -477,7 +506,6 @@ if df_f.empty:
     st.warning("検索条件に一致する馬がありません。サイドバーの条件を緩めてください。")
     st.stop()
 
-# 開催日・開催場フィルタ
 dates = sorted(list(dict.fromkeys(df_f['日付_k'].tolist())), reverse=True)
 sel_date = st.pills("開催日", dates, default=dates[0], key="sel_date_pill") if len(dates) > 1 else dates[0]
 df_view = df_f[df_f['日付_k'] == sel_date].copy()
@@ -500,7 +528,8 @@ tab1, tab2, tab3, tab4 = st.tabs(["📊 レース別", "🎯 全R狙い目＆調
 
 with tab1:
     sel = st.pills("レース選択", races, default=st.session_state['sel_race'], key="p_tab1")
-    if sel: st.session_state['sel_race'] = sel
+    if sel:
+        st.session_state['sel_race'] = sel
     sub = df_view[df_view['場R_k'] == st.session_state['sel_race']].sort_values('V31スコア', ascending=False)
     r0 = sub.iloc[0]
     dist_txt = f"{int(r0['距離'])}m" if pd.notna(r0['距離']) else ""
@@ -544,7 +573,8 @@ with tab2:
 
 with tab3:
     sel3 = st.pills("対象レース切替", races, default=st.session_state['sel_race'], key="p_tab3")
-    if sel3: st.session_state['sel_race'] = sel3
+    if sel3:
+        st.session_state['sel_race'] = sel3
     sub3 = df_view[df_view['場R_k'] == st.session_state['sel_race']].sort_values('V31スコア', ascending=False)
     top_u = [int(x) for x in sub3['馬番'].dropna().head(6).tolist()]
     st.subheader(f"🎫 {st.session_state['sel_race']} 推奨フォーメーション")
