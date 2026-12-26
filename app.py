@@ -65,8 +65,13 @@ SIRE_SOFT_UP   = {'サートゥルナーリア', 'ブリックスアンドモル
 # 2. ユーティリティ関数
 # =========================================================
 def clean_name(s):
-    if pd.isna(s): return ''
-    return str(s).strip().replace('*', '').replace('＊', '').replace('$', '').replace(' ', '').replace('\u3000', '')
+    if pd.isna(s):
+        return ''
+    return (
+        str(s).strip()
+        .replace('*', '').replace('＊', '').replace('$', '')
+        .replace(' ', '').replace('\u3000', '')
+    )
 
 def read_csv_auto(file_or_path, header=None):
     for enc in ('utf-8-sig', 'cp932', 'utf-8'):
@@ -94,14 +99,28 @@ def classify_hanro(lap2, lap1):
         return ''
     lap2, lap1 = float(lap2), float(lap1)
     if lap1 < lap2:
-        if 11.0 <= lap1 < 12.0: return 'A3'
-        elif 12.0 <= lap2 < 13.0 and 12.0 <= lap1 < 13.0: return 'A2'
-        elif 12.0 <= lap1 < 13.0: return 'A1'
+        if 11.0 <= lap1 < 12.0:
+            return 'A3'
+        elif 12.0 <= lap2 < 13.0 and 12.0 <= lap1 < 13.0:
+            return 'A2'
+        elif 12.0 <= lap1 < 13.0:
+            return 'A1'
     elif lap1 > lap2:
-        if 11.0 <= lap2 < 12.0 and 11.0 <= lap1 < 12.0: return 'B3'
-        elif 12.0 <= lap2 < 13.0 and 12.0 <= lap1 < 13.0: return 'B2'
-        elif 12.0 <= lap2 < 13.0 and lap1 >= 13.0: return 'B1'
+        if 11.0 <= lap2 < 12.0 and 11.0 <= lap1 < 12.0:
+            return 'B3'
+        elif 12.0 <= lap2 < 13.0 and 12.0 <= lap1 < 13.0:
+            return 'B2'
+        elif 12.0 <= lap2 < 13.0 and lap1 >= 13.0:
+            return 'B1'
     return ''
+
+def fmt_num(val, fmt="{:.0f}", fallback="-"):
+    if pd.isna(val):
+        return fallback
+    try:
+        return fmt.format(float(val))
+    except Exception:
+        return fallback
 
 def load_integrated_csv(file_or_path):
     raw = read_csv_auto(file_or_path, header=None)
@@ -117,6 +136,12 @@ def load_integrated_csv(file_or_path):
         for c in COLS_51[ncols:]:
             df[c] = np.nan
 
+    # ヘッダー行・空行の自動除外
+    df = df[~df['場R'].astype(str).str.strip().isin(['場所R', '場R', 'nan', ''])].copy()
+    df = df[pd.to_numeric(df['馬番'], errors='coerce').notna()].copy()
+    if df.empty:
+        return pd.DataFrame()
+
     num_cols = [
         '距離', '馬番', 'F指数', 'F順', 'S指数', 'S順', 'ARMS指数', 'ARMS順', 'TUA指数', 'TUA順',
         '距離差', '前走馬体重', '誕生日', '前走着差', '前走上3F順位',
@@ -126,22 +151,27 @@ def load_integrated_csv(file_or_path):
         df[c] = pd.to_numeric(df[c], errors='coerce')
 
     zen = str.maketrans('０１２３４５６７８９', '0123456789')
-    df['前着'] = pd.to_numeric(df['前走着順'].astype(str).str.translate(zen).str.extract(r'^(\d+)')[0], errors='coerce')
+    df['日付_k'] = df['日付'].astype(str).str.strip().str.replace(r'\.0$', '', regex=True)
+    df['場R_k'] = df['場R'].astype(str).str.strip()
+    df['レースキー'] = df['日付_k'] + '_' + df['場R_k']
+    df['前着'] = pd.to_numeric(
+        df['前走着順'].astype(str).str.translate(zen).str.extract(r'^(\d+)')[0],
+        errors='coerce'
+    )
     df['生月'] = np.floor(df['誕生日'] / 100)
     df['馬名_k'] = df['馬名'].apply(clean_name)
     df['騎手_k'] = df['騎手'].astype(str).str.strip()
     df['前騎_k'] = df['前走騎手'].astype(str).str.strip()
-    df['場略'] = df['場R'].astype(str).str.extract(r'^([^\d]+)')[0].fillna('')
-    df['R番号'] = pd.to_numeric(df['場R'].astype(str).str.extract(r'(\d+)$')[0], errors='coerce')
-    df['枠番'] = df.groupby('場R', sort=False)['馬番'].transform(parse_waku)
+    df['場略'] = df['場R_k'].str.extract(r'^([^\d]+)')[0].fillna('')
+    df['R番号'] = pd.to_numeric(df['場R_k'].str.extract(r'(\d+)$')[0], errors='coerce')
+    df['枠番'] = df.groupby('レースキー', sort=False)['馬番'].transform(parse_waku)
 
-    # 取消・除外のみ除外（元の発走前指数順位は一切繰り上げない！）
+    # 取消・除外のみ除外（元の発走前指数順位は一切繰り上げない）
     df['結果文字'] = df['結果着順'].astype(str).str.strip()
     df = df[~df['結果文字'].isin(['消', '除'])].copy()
     return df.reset_index(drop=True)
 
 def merge_training_csv(df, hanro_file=None, wood_file=None):
-    # 坂路CSV読み込み
     df['坂路4F'] = np.nan
     df['坂路2F'] = np.nan
     df['坂路1F'] = np.nan
@@ -165,7 +195,6 @@ def merge_training_csv(df, hanro_file=None, wood_file=None):
                 df['坂路1F'] = df['馬名_k'].map(hm['l1'])
                 df['坂路分類'] = [classify_hanro(l2, l1) for l2, l1 in zip(df['坂路2F'], df['坂路1F'])]
 
-    # ウッドCSV読み込み（ウッドはA1-A3分類を付けない）
     df['ウッド5F'] = np.nan
     df['ウッド4F'] = np.nan
     df['ウッド1F'] = np.nan
@@ -188,25 +217,20 @@ def merge_training_csv(df, hanro_file=None, wood_file=None):
                 df['ウッド4F'] = df['馬名_k'].map(wm['w4'])
                 df['ウッド1F'] = df['馬名_k'].map(wm['w1'])
 
-    # レース内相対順位（小さいタイム＝速い＝1位）
-    df['坂路1F順'] = df.groupby('場R')['坂路1F'].rank(ascending=True, method='min')
-    df['ウッド1F順'] = df.groupby('場R')['ウッド1F'].rank(ascending=True, method='min')
+    df['坂路1F順'] = df.groupby('レースキー')['坂路1F'].rank(ascending=True, method='min')
+    df['ウッド1F順'] = df.groupby('レースキー')['ウッド1F'].rank(ascending=True, method='min')
     return df
 
 # =========================================================
 # 3. V3.1 強化ロジック（3階層スコアリング）
 # =========================================================
 def calc_v31_scores(df, cushion_val=None):
-    # レース単位のARMS120+該当頭数
-    arms120_cnt = df.groupby('場R')['ARMS指数'].transform(lambda s: (s >= 120).sum())
+    arms120_cnt = df.groupby('レースキー')['ARMS指数'].transform(lambda s: (s >= 120).sum())
     df['ARMS120頭数'] = arms120_cnt
+    df['同馬番鞍数'] = df.groupby(['日付_k', '騎手_k', '馬番'])['レースキー'].transform('count')
 
-    # 同馬番騎手（同日同馬番2鞍以上）
-    df['同馬番鞍数'] = df.groupby(['騎手_k', '馬番'])['場R'].transform('count')
-
-    # SD信頼度ランク（ddof=0）
-    f_sd = df.groupby('場R')['F指数'].transform(lambda s: s.std(ddof=0))
-    a_sd = df.groupby('場R')['ARMS指数'].transform(lambda s: s.std(ddof=0))
+    f_sd = df.groupby('レースキー')['F指数'].transform(lambda s: s.std(ddof=0))
+    a_sd = df.groupby('レースキー')['ARMS指数'].transform(lambda s: s.std(ddof=0))
     df['F_sd'] = f_sd
     df['ARMS_sd'] = a_sd
 
@@ -214,7 +238,7 @@ def calc_v31_scores(df, cushion_val=None):
     badges_list = []
     tiers = []
 
-    for i, r in df.iterrows():
+    for _, r in df.iterrows():
         sc = 0.0
         bg = []
         cls = str(r['クラス'])
@@ -244,16 +268,17 @@ def calc_v31_scores(df, cushion_val=None):
         is_shogai = ('障' in cls) or ('JG' in cls)
         is_1win_plus = (not is_shinba) and (not is_mishori) and (not is_shogai)
 
-        # ---- 基礎スコア（指数順位ベース）----
-        if pd.notna(f_rk) and f_rk <= 3: sc += (4 - f_rk) * 8
-        if pd.notna(s_rk) and s_rk <= 3: sc += (4 - s_rk) * 5
-        if pd.notna(a_rk) and a_rk <= 3: sc += (4 - a_rk) * 6
-        if pd.notna(t_rk) and t_rk <= 3: sc += (4 - t_rk) * 6
+        # 基礎スコア
+        if pd.notna(f_rk) and f_rk <= 3:
+            sc += (4 - f_rk) * 8
+        if pd.notna(s_rk) and s_rk <= 3:
+            sc += (4 - s_rk) * 5
+        if pd.notna(a_rk) and a_rk <= 3:
+            sc += (4 - a_rk) * 6
+        if pd.notna(t_rk) and t_rk <= 3:
+            sc += (4 - t_rk) * 6
 
-        # =================================================
         # 【第1階層】コア主力・昇格
-        # =================================================
-        # 1) ダートで食う（1勝〜重賞×S1×6〜8枠×前走480kg+）
         if turf == 'ダ' and s_rk == 1 and waku >= 6 and wt >= 480:
             if is_1win_plus:
                 sc += 50
@@ -268,12 +293,10 @@ def calc_v31_scores(df, cushion_val=None):
                 sc += 10
                 bg.append(('京都ダ1200★', 'b-gold'))
 
-        # 2) ARMS1 1位 × Fup2(5〜7点)
         if a_rk == 1 and pd.notna(fup) and fup >= 5:
             sc += 28
             bg.append((f'🏆ARMS1×Fup{int(fup)}', 'b-gold'))
 
-        # 3) F72 クロス
         if pd.notna(f_val) and f_val > 72:
             sc += 45
             bg.append(('👑F72+', 'b-gold'))
@@ -281,7 +304,7 @@ def calc_v31_scores(df, cushion_val=None):
                 sc += 18
                 bg.append(('×ダ8枠', 'b-gold'))
 
-        # 4) 調教加点（二重加点防止：上限+25pt排他）
+        # 調教加点（二重加点防止：上限+25pt排他）
         tr_bonus = 0
         if h_cls == 'A3':
             tr_bonus = max(tr_bonus, 22 if f_rk == 1 else 16)
@@ -300,16 +323,13 @@ def calc_v31_scores(df, cushion_val=None):
             bg.append(('ウ1F最速', 'b-grn'))
         sc += tr_bonus
 
-        # =================================================
         # 【第2階層】強い減点・除外
-        # =================================================
         if pd.notna(fup) and fup == 1:
             sc -= 50
             bg.append(('⚠️Fup1(消)', 'b-red'))
         if h_cls == 'B1':
             sc -= 18
             bg.append(('⚠️坂路B1失速', 'b-red'))
-        # ダートTUA190+ 判定＋1・2月生減点
         if turf == 'ダ' and pd.notna(t_val) and t_val >= 190 and pd.notna(t_rk) and t_rk <= 3:
             if b_mo in (1, 2):
                 sc -= 10
@@ -322,9 +342,7 @@ def calc_v31_scores(df, cushion_val=None):
         if pd.notna(p_3f) and p_3f in (1, 2) and turf == 'ダ' and pd.notna(t_val) and t_val >= 190:
             sc -= 6
 
-        # =================================================
         # 【第3階層】補助加点・バッジ
-        # =================================================
         if pd.notna(a_val) and a_val >= 120 and (not is_shinba) and (not is_shogai):
             if r['ARMS120頭数'] <= 2:
                 sc += 10
@@ -337,7 +355,6 @@ def calc_v31_scores(df, cushion_val=None):
             sc += 3
             bg.append(('同馬番2鞍+', 'badge'))
 
-        # 母父×コース / 場トラック
         course_key = f'{jo}{turf}{dist}'
         track_key = f'{jo}{turf}'
         if (bms, course_key) in BMS_COURSE_BONUS:
@@ -347,7 +364,6 @@ def calc_v31_scores(df, cushion_val=None):
             sc += 3
             bg.append(('母父場○', 'badge'))
 
-        # 種牡馬×クッション値（芝のみ）
         if turf == '芝' and cushion_val is not None:
             if cushion_val >= 10.0:
                 if sire in SIRE_HARD_UP:
@@ -360,8 +376,10 @@ def calc_v31_scores(df, cushion_val=None):
                 sc += 4
                 bg.append(('軟標種牡馬○', 'b-blue'))
 
-        # 非対称ARMS1
-        if pd.notna(r['F_sd']) and pd.notna(r['ARMS_sd']) and r['F_sd'] < 14.69 and r['ARMS_sd'] >= 24.75 and a_rk == 1:
+        if (
+            pd.notna(r['F_sd']) and pd.notna(r['ARMS_sd'])
+            and r['F_sd'] < 14.69 and r['ARMS_sd'] >= 24.75 and a_rk == 1
+        ):
             sc += 22
             bg.append(('🔄非対称ARMS1', 'b-gold'))
 
@@ -372,7 +390,7 @@ def calc_v31_scores(df, cushion_val=None):
     df['V31スコア'] = scores
     df['バッジ'] = badges_list
     df['ランク'] = tiers
-    df['スコア順'] = df.groupby('場R')['V31スコア'].rank(ascending=False, method='min')
+    df['スコア順'] = df.groupby('レースキー')['V31スコア'].rank(ascending=False, method='min')
     return df
 
 # =========================================================
@@ -389,11 +407,13 @@ with st.sidebar:
     use_cv = st.checkbox("芝クッション値を適用する", value=False)
     cv_val = st.slider("当日クッション値", 6.5, 12.0, 9.5, 0.1, disabled=not use_cv)
 
-# 自動ファイル検出（アップロードが無い場合は最新日付のCSVを自動選択）
-def find_latest_csv(pattern_exclude=None):
+def find_latest_csv(exclude_keywords=None):
     files = glob.glob("*.csv")
-    if pattern_exclude:
-        files = [f for f in files if all(k not in f for k in pattern_exclude)]
+    if exclude_keywords:
+        files = [
+            f for f in files
+            if all(k.lower() not in os.path.basename(f).lower() for k in exclude_keywords)
+        ]
     def extract_date(fn):
         m = re.search(r'(\d{4})', os.path.basename(fn))
         return int(m.group(1)) if m else 0
@@ -401,30 +421,57 @@ def find_latest_csv(pattern_exclude=None):
 
 main_src = up_main
 if main_src is None:
-    cands = [f for f in find_latest_csv(['坂路', 'ウッド', 'cushion', 'master']) if '統合' in f]
+    cands = [
+        f for f in find_latest_csv(['坂路', 'ウッド', 'cushion', 'master', 'train', '全期間'])
+        if '統合' in os.path.basename(f)
+    ]
     if cands:
         main_src = cands[0]
-        st.caption(f"自動読込: `{main_src}`")
+        st.caption(f"自動読込: `{os.path.basename(main_src)}`")
 
 hanro_src = up_hanro
 if hanro_src is None:
-    hc = [f for f in glob.glob("*坂路*.csv")]
-    if hc: hanro_src = hc[0]
+    hc = [f for f in glob.glob("*坂路*.csv") if 'master' not in f.lower()]
+    if hc:
+        hanro_src = hc[0]
 
 wood_src = up_wood
 if wood_src is None:
-    wc = [f for f in glob.glob("*ウッド*.csv")]
-    if wc: wood_src = wc[0]
+    wc = [f for f in glob.glob("*ウッド*.csv") if 'master' not in f.lower()]
+    if wc:
+        wood_src = wc[0]
 
 if main_src is None:
     st.info("左のサイドバーから `1227 当日全指数統合.csv` をアップロードしてください。")
     st.stop()
 
 df_raw = load_integrated_csv(main_src)
+if df_raw.empty:
+    st.error("有効な出走データが見つかりませんでした。CSVの形式を確認してください。")
+    st.stop()
+
 df_tr = merge_training_csv(df_raw, hanro_file=hanro_src, wood_file=wood_src)
 df = calc_v31_scores(df_tr, cushion_val=(cv_val if use_cv else None))
 
-races = list(dict.fromkeys(df['場R'].tolist()))
+# 開催日・開催場フィルタ（全期間CSVが混ざった場合でも見やすくする）
+dates = sorted(list(dict.fromkeys(df['日付_k'].tolist())), reverse=True)
+if len(dates) > 1:
+    sel_date = st.pills("開催日", dates, default=dates[0], key="sel_date_pill")
+    df_view = df[df['日付_k'] == (sel_date or dates[0])].copy()
+else:
+    df_view = df.copy()
+
+venues = list(dict.fromkeys(df_view['場略'].tolist()))
+if len(venues) > 1:
+    sel_venue = st.pills("開催場", ["すべて"] + venues, default="すべて", key="sel_venue_pill")
+    if sel_venue and sel_venue != "すべて":
+        df_view = df_view[df_view['場略'] == sel_venue].copy()
+
+races = list(dict.fromkeys(df_view['場R_k'].tolist()))
+if not races:
+    st.warning("選択条件に一致するレースがありません。")
+    st.stop()
+
 if 'sel_race' not in st.session_state or st.session_state['sel_race'] not in races:
     st.session_state['sel_race'] = races[0]
 
@@ -432,47 +479,57 @@ tab1, tab2, tab3 = st.tabs(["📊 レース別", "🎯 全R狙い目＆調教", 
 
 with tab1:
     sel = st.pills("レース選択", races, default=st.session_state['sel_race'], key="p_tab1")
-    if sel: st.session_state['sel_race'] = sel
-    sub = df[df['場R'] == st.session_state['sel_race']].sort_values('V31スコア', ascending=False)
+    if sel:
+        st.session_state['sel_race'] = sel
+    sub = df_view[df_view['場R_k'] == st.session_state['sel_race']].sort_values('V31スコア', ascending=False)
     r0 = sub.iloc[0]
-    st.subheader(f"{r0['場R']} {r0['クラス']} {r0['芝ダ']}{int(r0['距離']) if pd.notna(r0['距離']) else ''}m（{len(sub)}頭）")
+    dist_txt = f"{int(r0['距離'])}m" if pd.notna(r0['距離']) else ""
+    st.subheader(f"{r0['日付_k']} {r0['場R_k']} {r0['クラス']} {r0['芝ダ']}{dist_txt}（{len(sub)}頭）")
 
     for _, row in sub.iterrows():
-        cls_css = {'TOP':'horse-card-top','HOLE':'horse-card-hole','BOMB':'horse-card-bomb'}.get(row['ランク'], 'horse-card-low')
+        cls_css = {'TOP': 'horse-card-top', 'HOLE': 'horse-card-hole', 'BOMB': 'horse-card-bomb'}.get(row['ランク'], 'horse-card-low')
         b_html = ''.join(f'<span class="badge {c}">{t}</span>' for t, c in row['バッジ'])
+        w_txt = f"{int(row['枠番'])}" if pd.notna(row['枠番']) else "-"
+        u_txt = f"{int(row['馬番']):02d}" if pd.notna(row['馬番']) else "--"
+
         tr_txt = ''
         if pd.notna(row['坂路4F']):
-            tr_txt += f" | 坂路 {row['坂路4F']:.1f}-{row['坂路1F']:.1f}({row['坂路分類']})"
+            tr_txt += f" | 坂路 {row['坂路4F']:.1f}-{fmt_num(row['坂路1F'], '{:.1f}')}({row['坂路分類']})"
         if pd.notna(row['ウッド5F']):
-            tr_txt += f" | W {row['ウッド5F']:.1f}-{row['ウッド1F']:.1f}"
+            tr_txt += f" | W {row['ウッド5F']:.1f}-{fmt_num(row['ウッド1F'], '{:.1f}')}"
+
         st.markdown(f"""
         <div class="{cls_css}">
-          <b>{int(row['枠番'])}枠 {int(row['馬番']):02d}番 {row['馬名']}</b>
+          <b>{w_txt}枠 {u_txt}番 {row['馬名']}</b>
           （{row['騎手']} / {row['調教師']}）
           <span style="float:right;font-size:16px;font-weight:700;">{row['V31スコア']} pt</span><br>
           <span style="font-size:12px;opacity:0.9;">
-            F:{row['F指数']:.0f}({row['F順']:.0f}) / S:{row['S指数']:.0f}({row['S順']:.0f}) /
-            ARMS:{row['ARMS指数']:.0f}({row['ARMS順']:.0f}) / TUA:{row['TUA指数']:.0f}({row['TUA順']:.0f}) /
-            Fup2:{row['Fup2指数']:.0f}({row['Fup2順']:.0f}){tr_txt}
+            F:{fmt_num(row['F指数'])}({fmt_num(row['F順'])}) / S:{fmt_num(row['S指数'])}({fmt_num(row['S順'])}) /
+            ARMS:{fmt_num(row['ARMS指数'])}({fmt_num(row['ARMS順'])}) / TUA:{fmt_num(row['TUA指数'])}({fmt_num(row['TUA順'])}) /
+            Fup2:{fmt_num(row['Fup2指数'])}({fmt_num(row['Fup2順'])}) {tr_txt}
           </span><br>
           {b_html}
         </div>
         """, unsafe_allow_html=True)
 
 with tab2:
-    st.subheader("🎯 全レース特注ピックアップ（V3.1スコア60pt以上）")
-    picks = df[df['V31スコア'] >= 60].sort_values('V31スコア', ascending=False)
+    st.subheader("🎯 特注ピックアップ（V3.1スコア60pt以上）")
+    picks = df_view[df_view['V31スコア'] >= 60].sort_values('V31スコア', ascending=False)
     if picks.empty:
         st.info("現在60pt以上の該当馬はありません。")
     else:
-        show_cols = ['場R', '芝ダ', '距離', '馬番', '馬名', '騎手', 'V31スコア', 'F指数', 'S順', 'ARMS指数', 'TUA指数', 'Fup2指数', '坂路分類', 'ウッド1F']
+        show_cols = [
+            '日付_k', '場R_k', '芝ダ', '距離', '馬番', '馬名', '騎手',
+            'V31スコア', 'F指数', 'S順', 'ARMS指数', 'TUA指数', 'Fup2指数', '坂路分類', 'ウッド1F'
+        ]
         st.dataframe(picks[show_cols], use_container_width=True, hide_index=True)
 
 with tab3:
     sel3 = st.pills("対象レース切替", races, default=st.session_state['sel_race'], key="p_tab3")
-    if sel3: st.session_state['sel_race'] = sel3
-    sub3 = df[df['場R'] == st.session_state['sel_race']].sort_values('V31スコア', ascending=False)
-    top_u = [int(x) for x in sub3['馬番'].head(6).tolist()]
+    if sel3:
+        st.session_state['sel_race'] = sel3
+    sub3 = df_view[df_view['場R_k'] == st.session_state['sel_race']].sort_values('V31スコア', ascending=False)
+    top_u = [int(x) for x in sub3['馬番'].dropna().head(6).tolist()]
     st.subheader(f"🎫 {st.session_state['sel_race']} 推奨フォーメーション")
     if len(top_u) >= 6:
         u1, u2, u3, u4, u5, u6 = top_u[:6]
