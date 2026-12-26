@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-st.set_page_config(page_title="JRA競馬予想 V3.1-Pure（自動判別対応）", page_icon="🏇", layout="wide")
+st.set_page_config(page_title="JRA競馬予想 V3.1-Pure（コース特性対応）", page_icon="🏇", layout="wide")
 
 st.markdown("""
 <style>
@@ -134,10 +134,8 @@ def load_integrated_csv(file_or_path):
         return pd.DataFrame(), '読込失敗'
 
     ncols = raw.shape[1]
-    layout_name = '不明'
     if ncols >= 51:
         df = raw.iloc[:, :51].copy()
-        # 23列目が数値以外（種牡馬名）なら旧レイアウト、数値なら新GAS
         sample_23 = pd.to_numeric(df.iloc[:10, 23], errors='coerce').notna().mean()
         if sample_23 < 0.3:
             df.columns = COLS_OLD_51
@@ -152,7 +150,6 @@ def load_integrated_csv(file_or_path):
             df[c] = np.nan
         layout_name = f'{ncols}列'
 
-    # ヘッダー行・空行の自動除外
     df = df[~df['場R'].astype(str).str.strip().isin(['場所R', '場R', 'nan', ''])].copy()
     df = df[pd.to_numeric(df['馬番'], errors='coerce').notna()].copy()
     if df.empty:
@@ -262,7 +259,7 @@ def merge_training_csv(df, hanro_file=None, wood_file=None):
     return df, hanro_hits, wood_hits
 
 # =========================================================
-# 3. V3.1 3階層スコアリング
+# 3. V3.1 3階層スコアリング（コース特性ルール統合版）
 # =========================================================
 def calc_v31_scores(df, cushion_val=None):
     df['ARMS120頭数'] = df.groupby('レースキー')['ARMS指数'].transform(lambda s: (s >= 120).sum())
@@ -301,12 +298,19 @@ def calc_v31_scores(df, cushion_val=None):
         is_shogai = ('障' in cls) or ('JG' in cls)
         is_1win_plus = (not is_shinba) and (not is_mishori) and (not is_shogai)
 
+        is_short = (0 < dist <= 1400)
+        is_mile_mid = (1500 <= dist <= 1800)
+        is_mid_1500_2200 = (1500 <= dist <= 2200)
+        is_wood_mid = pd.notna(w1) and (11.5 <= w1 <= 11.9)
+
         if pd.notna(f_rk) and f_rk <= 3: sc += (4 - f_rk) * 8
         if pd.notna(s_rk) and s_rk <= 3: sc += (4 - s_rk) * 5
         if pd.notna(a_rk) and a_rk <= 3: sc += (4 - a_rk) * 6
         if pd.notna(t_rk) and t_rk <= 3: sc += (4 - t_rk) * 6
 
-        # 第1階層
+        # =================================================
+        # 【第1階層】コア主力・昇格
+        # =================================================
         if turf == 'ダ' and s_rk == 1 and waku >= 6 and wt >= 480:
             if is_1win_plus:
                 sc += 50
@@ -350,7 +354,9 @@ def calc_v31_scores(df, cushion_val=None):
             bg.append(('ウ1F最速', 'b-grn'))
         sc += tr_bonus
 
-        # 第2階層
+        # =================================================
+        # 【第2階層】強い減点・除外
+        # =================================================
         if pd.notna(fup) and fup == 1:
             sc -= 50
             bg.append(('⚠️Fup1(消)', 'b-red'))
@@ -369,7 +375,9 @@ def calc_v31_scores(df, cushion_val=None):
         if pd.notna(p_3f) and p_3f in (1, 2) and turf == 'ダ' and pd.notna(t_val) and t_val >= 190:
             sc -= 6
 
-        # 第3階層
+        # =================================================
+        # 【第3階層】補助加点・バッジ（コース特性ルール追加）
+        # =================================================
         if pd.notna(a_val) and a_val >= 120 and (not is_shinba) and (not is_shogai):
             if r['ARMS120頭数'] <= 2:
                 sc += 10
@@ -390,6 +398,36 @@ def calc_v31_scores(df, cushion_val=None):
             sc += 3
             bg.append(('母父場○', 'badge'))
 
+        # --- ダート：種牡馬×距離帯×調教 / 場×距離帯×調教 ---
+        if turf == 'ダ':
+            if sire == 'ロードカナロア' and h_cls == 'A2' and (is_short or is_mile_mid):
+                sc += 6
+                bg.append(('ダカナロアA2◎', 'b-grn'))
+            elif sire == 'シニスターミニスター' and h_cls in ('A1', 'A2') and is_mile_mid:
+                sc += 6
+                bg.append(('ダシニスタ中A◎', 'b-grn'))
+            elif sire == 'ヘニーヒューズ' and h_cls == 'A2':
+                if is_short:
+                    sc += 6
+                    bg.append(('ダヘニー短A2◎', 'b-grn'))
+                elif is_mile_mid:
+                    sc -= 4
+                    bg.append(('⚠️ヘニー中A2割引', 'b-red'))
+            elif sire == 'パイロ' and h_cls == 'B1' and is_mile_mid:
+                # 坂路B1の-18pt減点は維持しつつ注意喚起バッジのみ付与
+                bg.append(('パイロB1中距※', 'badge'))
+
+            if jo == '名' and is_short and h_cls == 'A1':
+                sc += 6
+                bg.append(('中京ダ短×A1', 'b-blue'))
+            elif jo == '福' and is_mile_mid and h_cls == 'A1':
+                sc += 6
+                bg.append(('福島ダ中×A1', 'b-blue'))
+            elif jo == '中' and is_mile_mid and h_cls == 'A2':
+                sc += 5
+                bg.append(('中山ダ中×A2', 'b-blue'))
+
+        # --- 芝：クッション値×種牡馬 / コース特性 ---
         if turf == '芝' and cushion_val is not None:
             if cushion_val >= 10.0:
                 if sire in SIRE_HARD_UP:
@@ -401,6 +439,24 @@ def calc_v31_scores(df, cushion_val=None):
             elif cushion_val <= 9.9 and sire in SIRE_SOFT_UP:
                 sc += 4
                 bg.append(('軟標種牡馬○', 'b-blue'))
+
+            # コース特性×CV×調教（母数が安定している条件に限定）
+            is_cv_std = (9.0 <= cushion_val <= 9.9)
+            is_cv_hard = (cushion_val >= 10.0)
+            s_top3 = (pd.notna(s_rk) and s_rk <= 3)
+
+            if jo == '中' and is_mid_1500_2200 and h_cls == 'A1' and (is_cv_std or is_cv_hard):
+                sc += 5
+                bg.append(('中山芝中×A1◎', 'b-grn'))
+            if jo == '阪' and is_mile_mid and s_top3 and h_cls == 'A2' and is_cv_std:
+                sc += 6
+                bg.append(('阪神芝×S3×A2', 'b-grn'))
+            if jo == '中' and is_mile_mid and s_top3 and is_wood_mid and is_cv_hard:
+                sc += 6
+                bg.append(('中山芝硬×S3×W', 'b-grn'))
+            if jo == '福' and is_short and s_top3 and h_cls == 'A1' and is_cv_std:
+                sc += 6
+                bg.append(('福島芝短×S3×A1', 'b-grn'))
 
         if pd.notna(r['F_sd']) and pd.notna(r['ARMS_sd']) and r['F_sd'] < 14.69 and r['ARMS_sd'] >= 24.75 and a_rk == 1:
             sc += 22
@@ -419,7 +475,7 @@ def calc_v31_scores(df, cushion_val=None):
 # =========================================================
 # 4. 左サイドバー
 # =========================================================
-st.title("🏇 JRA競馬予想 V3.1-Pure（旧・新GAS自動判別）")
+st.title("🏇 JRA競馬予想 V3.1-Pure（コース特性ルール対応）")
 
 def pick_csv(uploaded, keywords, exclude_keywords=None):
     if uploaded is not None:
@@ -459,7 +515,7 @@ with st.sidebar:
     st.header("✒️ 印検索欄")
     mark_word = st.text_input("印欄キーワード（印1〜4）", placeholder="例: ◎, ○, ▲, C, 1")
     tier_filter = st.multiselect("ランク絞込", ["TOP", "HOLE", "BOMB", "LOW"], default=["TOP", "HOLE", "BOMB", "LOW"])
-    badge_word = st.text_input("バッジ・条件検索", placeholder="例: ダ食, ARMS1, 坂路A3, Fup1")
+    badge_word = st.text_input("バッジ・条件検索", placeholder="例: ダ食, カナロアA2, 中山芝, 坂路A3")
     hide_fup1 = st.checkbox("Fup1（消し）を除外", value=False)
 
     st.divider()
