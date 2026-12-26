@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-st.set_page_config(page_title="JRA競馬予想 V3.1-Pure（新GAS対応）", page_icon="🏇", layout="wide")
+st.set_page_config(page_title="JRA競馬予想 V3.1-Pure（新GAS修正版）", page_icon="🏇", layout="wide")
 
 st.markdown("""
 <style>
@@ -22,14 +22,14 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 # =========================================================
-# 1. 新GAS 51列レイアウト定義
+# 1. 実CSV（当日指数 - 1227新GAS.csv 51列）確定マッピング
 # =========================================================
 COLS_NEW_GAS_51 = [
     '日付', '場R', 'クラス', '芝ダ', '距離', '馬番', 'ブリンカー', '馬名', '所属記号', '調教師', '騎手',
     '印1', '印2', '印3', '印4',
     'F指数', 'F順', 'S指数', 'S順', 'ARMS指数', 'ARMS順', 'TUA指数', 'TUA順',
-    'Fup2点', '坂路調指数', '坂路調順', '坂路血指数', '坂路血順', '時計血指数', '時計血順', 'シート2_8',
-    'コース連指数', 'コース連順', '血統連指数', '血統連順', 'バランス指数', 'バランス順',
+    '外_23', '外_24', '外_25', '外_26', '外_27', '外_28', '外_29', '外_30',
+    '外_31', '外_32', '外_33', '外_34', '外_35', '外_36',
     '種牡馬', '前芝ダ', '今芝ダ', '前走脚質', '間隔', '距離差', '前走馬体重', '前走着順', '前走騎手', '結果着順',
     '母父名', '誕生日', '前走着差', '前走上3F順位'
 ]
@@ -140,16 +140,21 @@ def load_integrated_csv(file_or_path):
 
     num_cols = [
         '距離', '馬番', 'F指数', 'F順', 'S指数', 'S順', 'ARMS指数', 'ARMS順', 'TUA指数', 'TUA順',
-        'Fup2点', '坂路調指数', '坂路調順', '坂路血指数', '坂路血順', '時計血指数', '時計血順', 'シート2_8',
-        'コース連指数', 'コース連順', '血統連指数', '血統連順', 'バランス指数', 'バランス順',
+        '外_23', '外_24', '外_25', '外_26', '外_27', '外_28', '外_29', '外_30',
+        '外_31', '外_32', '外_33', '外_34', '外_35', '外_36',
         '距離差', '前走馬体重', '誕生日', '前走着差', '前走上3F順位'
     ]
     for c in num_cols:
         df[c] = pd.to_numeric(df[c], errors='coerce')
 
+    # 外部指数列の分かりやすい別名（23..36）
+    df['外_Fup2_raw'] = df['外_23']
+    df['外_コース連_raw'] = df['外_31']
+    df['外_バランス_raw'] = df['外_35']
+
     # Fup2補完（デバッグ表示対応）
-    fup_num = pd.to_numeric(df['Fup2点'], errors='coerce')
-    fup_alt = pd.to_numeric(df['シート2_8'], errors='coerce')
+    fup_num = pd.to_numeric(df['外_Fup2_raw'], errors='coerce')
+    fup_alt = pd.to_numeric(df['外_30'], errors='coerce')
     df['Fup2表示'] = fup_num.fillna(fup_alt)
     df['Fup2点'] = df['Fup2表示'].where(df['Fup2表示'].between(1, 7))
 
@@ -289,7 +294,6 @@ def calc_v31_scores(df, cushion_val=None):
         if pd.notna(a_rk) and a_rk <= 3: sc += (4 - a_rk) * 6
         if pd.notna(t_rk) and t_rk <= 3: sc += (4 - t_rk) * 6
 
-        # 第1階層
         if turf == 'ダ' and s_rk == 1 and waku >= 6 and wt >= 480:
             if is_1win_plus:
                 sc += 50
@@ -333,7 +337,6 @@ def calc_v31_scores(df, cushion_val=None):
             bg.append(('ウ1F最速', 'b-grn'))
         sc += tr_bonus
 
-        # 第2階層
         if pd.notna(fup) and fup == 1:
             sc -= 50
             bg.append(('⚠️Fup1(消)', 'b-red'))
@@ -352,7 +355,6 @@ def calc_v31_scores(df, cushion_val=None):
         if pd.notna(p_3f) and p_3f in (1, 2) and turf == 'ダ' and pd.notna(t_val) and t_val >= 190:
             sc -= 6
 
-        # 第3階層
         if pd.notna(a_val) and a_val >= 120 and (not is_shinba) and (not is_shogai):
             if r['ARMS120頭数'] <= 2:
                 sc += 10
@@ -400,9 +402,9 @@ def calc_v31_scores(df, cushion_val=None):
     return df
 
 # =========================================================
-# 4. 左サイドバー（CSV読込＋基本指数検索欄＋印検索欄）
+# 4. 左サイドバー
 # =========================================================
-st.title("🏇 JRA競馬予想 V3.1-Pure（新GAS 51列・全ロジック）")
+st.title("🏇 JRA競馬予想 V3.1-Pure（新GAS 51列・修正版）")
 
 def pick_csv(uploaded, keywords, exclude_keywords=None):
     if uploaded is not None:
@@ -467,11 +469,10 @@ df = calc_v31_scores(df_tr, cushion_val=(cv_val if use_cv else None))
 
 st.caption(
     f"読込: `{src_label(main_src)}` | Fup2(1-7): {int(df['Fup2点'].notna().sum())}/{len(df)}件 "
-    f"(表示非欠損: {int(df['Fup2表示'].notna().sum())}) | "
+    f"(外23非欠損: {int(df['Fup2表示'].notna().sum())}) | "
     f"坂路: `{src_label(hanro_src)}` ({hanro_hits}件) | ウッド: `{src_label(wood_src)}` ({wood_hits}件)"
 )
 
-# 検索フィルタ適用
 mask = pd.Series(True, index=df.index)
 if q_word.strip():
     kw = q_word.strip().lower()
@@ -557,8 +558,8 @@ with tab1:
           <span style="font-size:12px;opacity:0.9;">
             F:{fmt_num(row['F指数'])}({fmt_num(row['F順'])}) / S:{fmt_num(row['S指数'])}({fmt_num(row['S順'])}) /
             ARMS:{fmt_num(row['ARMS指数'])}({fmt_num(row['ARMS順'])}) / TUA:{fmt_num(row['TUA指数'])}({fmt_num(row['TUA順'])}) /
-            Fup2:{fmt_num(row['Fup2表示'])} / コース連:{fmt_num(row['コース連指数'])}({fmt_num(row['コース連順'])}) /
-            バランス:{fmt_num(row['バランス指数'])}({fmt_num(row['バランス順'])}) {tr_txt}
+            外23:{fmt_num(row['Fup2表示'])} / 外31:{fmt_num(row['外_コース連_raw'])} /
+            外35:{fmt_num(row['外_バランス_raw'])} {tr_txt}
           </span><br>
           {b_html}
         </div>
@@ -593,5 +594,5 @@ with tab3:
 
 with tab4:
     st.subheader(f"🔎 検索ヒット一覧（{len(df_f)}頭）")
-    cols4 = ['日付_k', '場R_k', '馬番', '馬名', '印_結合', '騎手', '母父名', 'ランク', 'V31スコア', 'F指数', 'F順', 'ARMS指数', 'ARMS順', 'TUA指数', 'TUA順', 'コース連指数', 'バランス指数']
+    cols4 = ['日付_k', '場R_k', '馬番', '馬名', '印_結合', '騎手', '母父名', 'ランク', 'V31スコア', 'F指数', 'F順', 'ARMS指数', 'ARMS順', 'TUA指数', 'TUA順', '外_コース連_raw', '外_バランス_raw']
     st.dataframe(df_f.sort_values('V31スコア', ascending=False)[cols4], use_container_width=True, hide_index=True)
