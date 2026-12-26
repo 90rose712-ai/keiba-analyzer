@@ -292,17 +292,16 @@ def merge_training_csv(df, hanro_file=None, wood_file=None, weekend_hanro_file=N
 # 3. V3.2 検証反映版スコアリング
 # =========================================================
 def calc_v32_scores(df, cushion_val=None):
-    grp = df.groupby('レースキー')
-    df['頭数'] = grp['馬番'].transform('count')
-    df['ARMS120頭数'] = grp['ARMS指数'].transform(lambda s: (s >= 120).sum())
+    df['頭数'] = df.groupby('レースキー')['馬番'].transform('count')
+    df['ARMS120頭数'] = df.groupby('レースキー')['ARMS指数'].transform(lambda s: (s >= 120).sum())
     df['同馬番鞍数'] = df.groupby(['日付_k', '騎手_k', '馬番'])['レースキー'].transform('count')
-    df['F_sd'] = grp['F指数'].transform(lambda s: s.std(ddof=0))
-    df['ARMS_sd'] = grp['ARMS指数'].transform(lambda s: s.std(ddof=0))
+    df['F_sd'] = df.groupby('レースキー')['F指数'].transform(lambda s: s.std(ddof=0))
+    df['ARMS_sd'] = df.groupby('レースキー')['ARMS指数'].transform(lambda s: s.std(ddof=0))
 
     # F3要件（①F>=66, ②F順<=3, ③F平均差上位20%）
-    df['F平均'] = grp['F指数'].transform('mean')
+    df['F平均'] = df.groupby('レースキー')['F指数'].transform('mean')
     df['F平均差'] = df['F指数'] - df['F平均']
-    df['F平均差順'] = grp['F平均差'].rank(ascending=False, method='min')
+    df['F平均差順'] = df.groupby('レースキー')['F平均差'].rank(ascending=False, method='min')
     df['top20_lim'] = np.ceil(df['頭数'] * 0.2)
     f3_cnt = (
         (df['F指数'] >= 66).astype(int)
@@ -581,7 +580,6 @@ def calc_v32_scores(df, cushion_val=None):
     df['V32スコア'] = scores
     df['バッジ'] = badges_list
     df['ランク'] = tiers
-    df['スコア順'] = grp['V32スコア'].rank(ascending=False, method='min') if 'V32スコア' in df.columns else 1
     df['スコア順'] = df.groupby('レースキー')['V32スコア'].rank(ascending=False, method='min')
     return df
 
