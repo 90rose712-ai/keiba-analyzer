@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-st.set_page_config(page_title="JRA競馬予想 V3.2（検証反映版）", page_icon="🏇", layout="wide")
+st.set_page_config(page_title="JRA競馬予想 V3.2.1（検証反映・改良版）", page_icon="🏇", layout="wide")
 
 st.markdown("""
 <style>
@@ -199,6 +199,7 @@ def load_integrated_csv(file_or_path):
     df['R番号'] = pd.to_numeric(df['場R_k'].str.extract(r'(\d+)$')[0], errors='coerce')
     df['枠番'] = df.groupby('レースキー', sort=False)['馬番'].transform(parse_waku)
 
+    # 取消・除外馬のみ除外（発走前の元順位は繰り上げない）
     df['結果文字'] = df['結果着順'].astype(str).str.strip()
     df = df[~df['結果文字'].isin(['消', '除'])].copy()
     return df.reset_index(drop=True), layout_name
@@ -228,7 +229,6 @@ def merge_training_csv(df, hanro_file=None, wood_file=None, weekend_hanro_file=N
                 h['l1'] = pd.to_numeric(h[l1_col], errors='coerce') if l1_col else np.nan
                 h_valid = h[(h['t1'] >= 46.0) & (h['t1'] <= 69.9)].copy()
 
-                # 通常の坂路最速時計
                 h_best = h_valid.sort_values('t1').drop_duplicates('馬名_k').set_index('馬名_k')
                 df['坂路4F'] = df['馬名_k'].map(h_best['t1'])
                 df['坂路2F'] = df['馬名_k'].map(h_best['l2'])
@@ -236,7 +236,6 @@ def merge_training_csv(df, hanro_file=None, wood_file=None, weekend_hanro_file=N
                 df['坂路分類'] = [classify_hanro(l2, l1) for l2, l1 in zip(df['坂路2F'], df['坂路1F'])]
                 hanro_hits = int(df['坂路4F'].notna().sum())
 
-                # 曜日列がある場合は土日坂路を自動抽出
                 if wd_col is not None and weekend_hanro_file is None:
                     h_wk = h_valid[h_valid[wd_col].astype(str).str.contains('土|日', na=False)]
                     if not h_wk.empty:
@@ -244,7 +243,6 @@ def merge_training_csv(df, hanro_file=None, wood_file=None, weekend_hanro_file=N
                         df['土日坂路'] = df['馬名_k'].map(h_wk_best['t1'])
                         weekend_hits = int(df['土日坂路'].notna().sum())
 
-    # 専用の土日坂路CSVが指定されている場合は上書き優先
     if weekend_hanro_file is not None:
         wk = read_csv_auto(weekend_hanro_file, header=0)
         if wk is not None and not wk.empty:
@@ -289,7 +287,7 @@ def merge_training_csv(df, hanro_file=None, wood_file=None, weekend_hanro_file=N
     return df, hanro_hits, wood_hits, weekend_hits
 
 # =========================================================
-# 3. V3.2 検証反映版スコアリング
+# 3. V3.2.1 検証反映・改良版スコアリング
 # =========================================================
 def calc_v32_scores(df, cushion_val=None):
     df['頭数'] = df.groupby('レースキー')['馬番'].transform('count')
@@ -344,6 +342,7 @@ def calc_v32_scores(df, cushion_val=None):
         b_mo = r['生月']
         sire = str(r['種牡馬']).strip()
         bms = str(r['母父名']).strip()
+        trainer = str(r['調教師']).strip()
         jo = str(r['場略']).strip()
         h4 = r['坂路4F']
         h_cls = str(r['坂路分類'])
@@ -364,6 +363,8 @@ def calc_v32_scores(df, cushion_val=None):
         is_mile_mid = (1500 <= dist <= 1800)
         is_mid_1500_2200 = (1500 <= dist <= 2200)
         is_wood_mid = pd.notna(w1) and (11.5 <= w1 <= 11.9)
+        is_f70_tua1 = pd.notna(f_val) and (f_val >= 70) and (t_rk == 1)
+        exempt_b1_penalty = False
 
         # 基礎順位スコア
         if pd.notna(f_rk) and f_rk <= 3: sc += (4 - f_rk) * 8
@@ -392,7 +393,6 @@ def calc_v32_scores(df, cushion_val=None):
             sc += 28
             bg.append((f'🏆ARMS1×Fup{int(fup)}', 'b-gold'))
 
-        # Fup2継続騎乗（上級・前走2-5着）※テン乗りFup2(6-7)は単回66.7%のため無条件加点しない
         if bool(r['継続騎乗']) and pd.notna(fup) and fup >= 6 and is_3win_plus and pd.notna(p_ch) and (2 <= p_ch <= 5):
             sc += 15
             bg.append(('継続Fup上級', 'b-gold'))
@@ -412,6 +412,23 @@ def calc_v32_scores(df, cushion_val=None):
         elif f3_rank == 'B':
             sc += 4
             bg.append(('F3要件B(穴)', 'badge'))
+
+        # ★ V3.2.1追加：複勝率50%超＆高回収4条件（排他制御）
+        if '森秀' in trainer and h_cls == 'A3':
+            sc += 18
+            bg.append(('🔥森秀行×A3(単247%)', 'b-gold'))
+
+        if is_f70_tua1:
+            if h_cls == 'A3':
+                sc += 22
+                bg.append(('👑F70×TUA1×A3(複80%)', 'b-gold'))
+            elif h_cls == 'A2':
+                sc += 18
+                bg.append(('🏆F70×TUA1×A2(複99%)', 'b-gold'))
+            elif h_cls in ('B1', 'B2', 'B3'):
+                sc += 14
+                exempt_b1_penalty = True
+                bg.append(('⚡F70×TUA1×減速(単102%)', 'b-purp'))
 
         # 主要指数クロス
         if f_rk == 1 and pd.notna(s_rk) and s_rk <= 3 and pd.notna(c_rk) and c_rk <= 3:
@@ -444,7 +461,6 @@ def calc_v32_scores(df, cushion_val=None):
             tr_bonus = max(tr_bonus, 10)
             bg.append((f'坂路{h_cls}', 'b-grn'))
         elif pd.notna(h4) and h4 <= 51.5 and h_cls in ('B2', 'B3'):
-            # 坂路猛時計（単回83.3%：減点せず加点評価）
             tr_bonus = max(tr_bonus, 10)
             bg.append(('猛時計仕上げ', 'b-grn'))
         if pd.notna(w1) and w1 <= 11.4:
@@ -472,7 +488,7 @@ def calc_v32_scores(df, cushion_val=None):
         if pd.notna(fup) and fup == 1:
             sc -= 50
             bg.append(('⚠️Fup1(消)', 'b-red'))
-        if h_cls == 'B1':
+        if h_cls == 'B1' and not exempt_b1_penalty:
             sc -= 18
             bg.append(('⚠️坂路B1失速', 'b-red'))
         if prev_td == 'ダ' and curr_td == '芝' and pd.notna(f_rk) and f_rk <= 3:
@@ -586,7 +602,7 @@ def calc_v32_scores(df, cushion_val=None):
 # =========================================================
 # 4. 左サイドバー
 # =========================================================
-st.title("🏇 JRA競馬予想 V3.2（検証反映版）")
+st.title("🏇 JRA競馬予想 V3.2.1（検証反映・改良版）")
 
 def pick_csv(uploaded, keywords, exclude_keywords=None):
     if uploaded is not None:
@@ -616,18 +632,18 @@ with st.sidebar:
 
     st.divider()
     st.header("🔍 基本指数検索欄")
-    q_word = st.text_input("馬名・騎手・調教師・母父 検索", placeholder="例: ルメール / ディープ")
+    q_word = st.text_input("馬名・騎手・調教師・母父 検索", placeholder="例: ルメール / 森秀行")
     f_min = st.number_input("F指数 下限", value=0.0, step=5.0)
     arms_min = st.number_input("ARMS指数 下限", value=0.0, step=10.0)
     tua_min = st.number_input("TUA指数 下限", value=0.0, step=10.0)
     rank_max = st.selectbox("主要指数 順位上限（いずれか）", ["指定なし", "1位のみ", "2位以内", "3位以内", "5位以内"])
-    score_min = st.slider("V3.2スコア 下限", -60.0, 150.0, -60.0, 5.0)
+    score_min = st.slider("V3.2.1スコア 下限", -60.0, 150.0, -60.0, 5.0)
 
     st.divider()
     st.header("✒️ 印検索欄")
     mark_word = st.text_input("印欄キーワード（印1〜4）", placeholder="例: ◎, ○, ▲, C, 1")
     tier_filter = st.multiselect("ランク絞込", ["TOP", "HOLE", "BOMB", "LOW"], default=["TOP", "HOLE", "BOMB", "LOW"])
-    badge_word = st.text_input("バッジ・条件検索", placeholder="例: C馬, Nなごり, 猛時計, ダ食")
+    badge_word = st.text_input("バッジ・条件検索", placeholder="例: 森秀行, F70×TUA1, C馬, Nなごり")
     hide_fup1 = st.checkbox("Fup1（消し）を除外", value=False)
 
     st.divider()
@@ -754,7 +770,7 @@ with tab1:
         """, unsafe_allow_html=True)
 
 with tab2:
-    st.subheader("🎯 全R狙い目（V3.2スコア60pt以上）")
+    st.subheader("🎯 全R狙い目（V3.2.1スコア60pt以上）")
     picks = df_view[df_view['V32スコア'] >= 60].sort_values('V32スコア', ascending=False)
     if picks.empty:
         st.info("該当馬はありません。")
