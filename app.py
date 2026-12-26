@@ -147,10 +147,11 @@ def load_integrated_csv(file_or_path):
     for c in num_cols:
         df[c] = pd.to_numeric(df[c], errors='coerce')
 
-    # Fup2点数の補完（23列目の1..7を最優先し、欠損時のみ代替列を参照）
-    fup_raw = df['Fup2点'].where(df['Fup2点'].between(1, 7))
-    fup_alt = df['シート2_8'].where(df['シート2_8'].between(1, 7))
-    df['Fup2点'] = fup_raw.fillna(fup_alt)
+    # Fup2補完（デバッグ表示対応）
+    fup_num = pd.to_numeric(df['Fup2点'], errors='coerce')
+    fup_alt = pd.to_numeric(df['シート2_8'], errors='coerce')
+    df['Fup2表示'] = fup_num.fillna(fup_alt)
+    df['Fup2点'] = df['Fup2表示'].where(df['Fup2表示'].between(1, 7))
 
     df['印_結合'] = (
         df[['印1', '印2', '印3', '印4']]
@@ -465,7 +466,8 @@ df_tr, hanro_hits, wood_hits = merge_training_csv(df_raw, hanro_file=hanro_src, 
 df = calc_v31_scores(df_tr, cushion_val=(cv_val if use_cv else None))
 
 st.caption(
-    f"読込: `{src_label(main_src)}` | Fup2有効: {int(df['Fup2点'].notna().sum())}/{len(df)}件 | "
+    f"読込: `{src_label(main_src)}` | Fup2(1-7): {int(df['Fup2点'].notna().sum())}/{len(df)}件 "
+    f"(表示非欠損: {int(df['Fup2表示'].notna().sum())}) | "
     f"坂路: `{src_label(hanro_src)}` ({hanro_hits}件) | ウッド: `{src_label(wood_src)}` ({wood_hits}件)"
 )
 
@@ -555,7 +557,7 @@ with tab1:
           <span style="font-size:12px;opacity:0.9;">
             F:{fmt_num(row['F指数'])}({fmt_num(row['F順'])}) / S:{fmt_num(row['S指数'])}({fmt_num(row['S順'])}) /
             ARMS:{fmt_num(row['ARMS指数'])}({fmt_num(row['ARMS順'])}) / TUA:{fmt_num(row['TUA指数'])}({fmt_num(row['TUA順'])}) /
-            Fup2:{fmt_num(row['Fup2点'])} / コース連:{fmt_num(row['コース連指数'])}({fmt_num(row['コース連順'])}) /
+            Fup2:{fmt_num(row['Fup2表示'])} / コース連:{fmt_num(row['コース連指数'])}({fmt_num(row['コース連順'])}) /
             バランス:{fmt_num(row['バランス指数'])}({fmt_num(row['バランス順'])}) {tr_txt}
           </span><br>
           {b_html}
@@ -568,7 +570,7 @@ with tab2:
     if picks.empty:
         st.info("該当馬はありません。")
     else:
-        cols = ['日付_k', '場R_k', '芝ダ', '距離', '馬番', '馬名', '印_結合', '騎手', 'V31スコア', 'F指数', 'S順', 'ARMS指数', 'TUA指数', 'Fup2点', '坂路分類', 'ウッド1F']
+        cols = ['日付_k', '場R_k', '芝ダ', '距離', '馬番', '馬名', '印_結合', '騎手', 'V31スコア', 'F指数', 'S順', 'ARMS指数', 'TUA指数', 'Fup2表示', '坂路分類', 'ウッド1F']
         st.dataframe(picks[cols], use_container_width=True, hide_index=True)
 
 with tab3:
