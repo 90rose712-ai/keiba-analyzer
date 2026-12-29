@@ -317,8 +317,8 @@ def load_master_slim(file_bytes_or_path, is_zip=False):
     mdf = mdf[~res_s.isin(['', '消', '除', 'nan'])].copy()
     zen = str.maketrans('０１２３４５６７８９', '0123456789')
     res_s = mdf['結果着順'].astype(str).str.strip()
-    mdf['着順'] = pd.to_numeric(res_s.str.translate(zen).str.extract(r'^(\d+)')[0], errors='coerce')
-    mdf.loc[res_s.isin(['止', '外', '失', '中']), '着順'] = 99
+    mdf['着順'] = pd.to_numeric(res_s.str.translate(zen).str.extract(r'^(\d+)')[0], errors='coerce').astype(float)
+    mdf.loc[res_s.isin(['止', '外', '失', '中']), '着順'] = 99.0
     mdf = mdf[mdf['着順'].notna()].copy()
 
     mdf['日付8'] = pd.to_numeric(mdf['日付8'], errors='coerce').astype(int)
@@ -333,12 +333,12 @@ def load_master_slim(file_bytes_or_path, is_zip=False):
     return mdf[['日付8', '場R', '馬名_k', '血統登録番号', 'race_key', 'win', 'top3', 'top5', '人気', 'キャリア']].reset_index(drop=True)
 
 def merge_master_features(df, mdf):
-    df['前走race_key'] = np.nan
-    df['相手次走3着内'] = np.nan
-    df['相手次走5着内'] = np.nan
-    df['相手次走1着'] = np.nan
-    df['推定キャリア'] = np.nan
-    df['前走人気_補完'] = np.nan
+    df['前走race_key'] = pd.Series(pd.NA, index=df.index, dtype="object")
+    df['相手次走3着内'] = pd.Series(np.nan, index=df.index, dtype="float64")
+    df['相手次走5着内'] = pd.Series(np.nan, index=df.index, dtype="float64")
+    df['相手次走1着'] = pd.Series(np.nan, index=df.index, dtype="float64")
+    df['推定キャリア'] = pd.Series(np.nan, index=df.index, dtype="float64")
+    df['前走人気_補完'] = pd.Series(np.nan, index=df.index, dtype="float64")
     if mdf is None or mdf.empty:
         return df, 0, 0, 0
 
@@ -361,10 +361,10 @@ def merge_master_features(df, mdf):
         if m_prev.empty:
             continue
         latest_prev = m_prev.sort_values('日付8').drop_duplicates('馬名_k', keep='last').set_index('馬名_k')
-        mapped_rk = df.loc[idx_mask, '馬名_k'].map(latest_prev['race_key'])
+        mapped_rk = df.loc[idx_mask, '馬名_k'].map(latest_prev['race_key']).astype(object)
         df.loc[idx_mask, '前走race_key'] = mapped_rk
-        df.loc[idx_mask, '前走人気_補完'] = df.loc[idx_mask, '馬名_k'].map(latest_prev['人気'])
-        df.loc[idx_mask, '推定キャリア'] = df.loc[idx_mask, '馬名_k'].map(latest_prev['キャリア']) + 1
+        df.loc[idx_mask, '前走人気_補完'] = pd.to_numeric(df.loc[idx_mask, '馬名_k'].map(latest_prev['人気']), errors='coerce').astype("float64")
+        df.loc[idx_mask, '推定キャリア'] = (pd.to_numeric(df.loc[idx_mask, '馬名_k'].map(latest_prev['キャリア']), errors='coerce') + 1).astype("float64")
 
         prev_keys = set(mapped_rk.dropna().unique())
         m_opp_before = m_rec[(m_rec['race_key'].isin(prev_keys)) & (m_rec['next_date8'] < d8)]
@@ -372,9 +372,9 @@ def merge_master_features(df, mdf):
         opp_t5 = m_opp_before.groupby('race_key')['next_top5'].sum().to_dict()
         opp_w  = m_opp_before.groupby('race_key')['next_win'].sum().to_dict()
 
-        df.loc[idx_mask, '相手次走3着内'] = mapped_rk.map(opp_t3).fillna(0).where(mapped_rk.notna())
-        df.loc[idx_mask, '相手次走5着内'] = mapped_rk.map(opp_t5).fillna(0).where(mapped_rk.notna())
-        df.loc[idx_mask, '相手次走1着'] = mapped_rk.map(opp_w).fillna(0).where(mapped_rk.notna())
+        df.loc[idx_mask, '相手次走3着内'] = pd.to_numeric(mapped_rk.map(opp_t3).fillna(0).where(mapped_rk.notna()), errors='coerce').astype("float64")
+        df.loc[idx_mask, '相手次走5着内'] = pd.to_numeric(mapped_rk.map(opp_t5).fillna(0).where(mapped_rk.notna()), errors='coerce').astype("float64")
+        df.loc[idx_mask, '相手次走1着'] = pd.to_numeric(mapped_rk.map(opp_w).fillna(0).where(mapped_rk.notna()), errors='coerce').astype("float64")
 
     matched_n = int(df['前走race_key'].notna().sum())
     hl3_5_n = int((df['相手次走3着内'] >= 5).sum())
@@ -964,7 +964,7 @@ if master_src is not None:
             mdf_slim = load_master_slim(master_src.getvalue(), is_zip=is_z)
         df_tr, hl_matched, hl3_5_cnt, hl5_7_cnt = merge_master_features(df_tr, mdf_slim)
 else:
-    df_tr['前走race_key'] = np.nan
+    df_tr['前走race_key'] = pd.Series(pd.NA, index=df_tr.index, dtype="object")
     df_tr['相手次走3着内'] = np.nan
     df_tr['相手次走5着内'] = np.nan
     df_tr['相手次走1着'] = np.nan
