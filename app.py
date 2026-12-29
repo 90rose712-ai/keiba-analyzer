@@ -7,26 +7,32 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-st.set_page_config(page_title="JRA競馬予想 V3.3.3（マスター連携・HL5着短縮対応）", page_icon="🏇", layout="wide")
+st.set_page_config(page_title="JRA競馬予想 V3.4（通常＋超最強 2階建て・WIN5対応）", page_icon="🏇", layout="wide")
 
 st.markdown("""
 <style>
+.horse-card-ss   {background:#2d1f0b;border-left:6px solid #ffd700;padding:10px 14px;border-radius:8px;margin-bottom:8px;color:#fff;}
+.horse-card-s    {background:#2b1622;border-left:5px solid #ff6b6b;padding:10px 14px;border-radius:8px;margin-bottom:8px;color:#fff;}
+.horse-card-cln  {background:#142836;border-left:5px solid #3498db;padding:10px 14px;border-radius:8px;margin-bottom:8px;color:#fff;}
 .horse-card-top  {background:#162b22;border-left:5px solid #2ecc71;padding:10px 14px;border-radius:8px;margin-bottom:8px;color:#fff;}
 .horse-card-hole {background:#2b2316;border-left:5px solid #f39c12;padding:10px 14px;border-radius:8px;margin-bottom:8px;color:#fff;}
-.horse-card-bomb {background:#2b1622;border-left:5px solid #e74c3c;padding:10px 14px;border-radius:8px;margin-bottom:8px;color:#fff;}
 .horse-card-low  {background:#1c2128;border-left:5px solid #6e7681;padding:10px 14px;border-radius:8px;margin-bottom:8px;color:#c9d1d9;}
 .badge {display:inline-block;padding:2px 7px;margin:2px 3px 2px 0;border-radius:12px;font-size:11px;font-weight:600;background:#30363d;color:#f0f6fc;}
+.b-ss   {background:linear-gradient(90deg,#ffd700,#ff8c00);color:#111;font-weight:800;}
+.b-s    {background:#c0392b;color:#fff;font-weight:800;}
+.b-cln  {background:#1f6feb;color:#fff;font-weight:700;}
+.b-excl {background:#4a2323;color:#ffb4b4;border:1px solid #8b3a3a;}
 .b-gold {background:#b8860b;color:#fff;}
 .b-red  {background:#8b1e1e;color:#fff;}
 .b-blue {background:#1f4e78;color:#fff;}
 .b-grn  {background:#1e6b3a;color:#fff;}
 .b-purp {background:#5a3b8c;color:#fff;}
-.b-king {background:linear-gradient(90deg,#d4af37,#ff8c00);color:#111;font-weight:800;}
 .idx-r1 {display:inline-block;background:#f1c40f;color:#111;font-weight:800;padding:1px 6px;border-radius:4px;margin:1px 2px;}
 .idx-r2 {display:inline-block;background:#2980b9;color:#fff;font-weight:700;padding:1px 6px;border-radius:4px;margin:1px 2px;}
 .idx-r3 {display:inline-block;background:#27ae60;color:#fff;font-weight:700;padding:1px 6px;border-radius:4px;margin:1px 2px;}
 .idx-ot {display:inline-block;color:#c9d1d9;opacity:0.82;padding:1px 3px;margin:1px 1px;}
 .hl-hot {color:#f1c40f;font-weight:700;}
+.rank-pill {display:inline-block;background:#21262d;border:1px solid #58a6ff;color:#58a6ff;padding:1px 7px;border-radius:10px;font-size:12px;font-weight:700;margin-right:6px;}
 </style>
 """, unsafe_allow_html=True)
 
@@ -125,6 +131,8 @@ SIRE_HARD_UP   = {'キタサンブラック', 'エピファネイア', 'ディ�
 SIRE_HARD_DOWN = {'ロードカナロア', 'ゴールドシップ', 'レイデオロ'}
 SIRE_SOFT_UP   = {'サートゥルナーリア', 'ブリックスアンドモルタル', 'キズナ', 'ベンバトル', 'モズアスコット'}
 
+SUPER_RANK_ORDER = {'👑SS特注': 0, '🔥S特注': 1, '💎クリーン': 2, '⚠️除外': 3, '-': 4}
+
 # =========================================================
 # 2. ユーティリティ
 # =========================================================
@@ -197,6 +205,30 @@ def classify_hanro(lap2, lap1):
         if 12.0 <= lap2 < 13.0 and lap1 >= 13.0: return 'B1'
     return ''
 
+def parse_class_info(cls_str):
+    s = str(cls_str).strip()
+    is_shogai = ('障' in s) or ('JG' in s) or ('ＪＧ' in s)
+    is_handicap = (not is_shogai) and (('Ｈ' in s) or ('ハンデ' in s) or bool(re.search(r'[ァ-ヴー]H(?:\b|･|・)', s)))
+    if is_shogai:
+        cat = '障害'
+    elif '新馬' in s:
+        cat = '新馬'
+    elif '未勝利' in s:
+        cat = '未勝利'
+    elif any(k in s for k in ('1勝', '１勝', '500万')):
+        cat = '1勝クラス'
+    elif any(k in s for k in ('2勝', '２勝', '1000万')):
+        cat = '2勝クラス'
+    elif any(k in s for k in ('3勝', '３勝', '1600万')):
+        cat = '3勝クラス'
+    elif any(k in s for k in ('G1', 'G2', 'G3', 'Ｇ１', 'Ｇ２', 'Ｇ３', '重賞')):
+        cat = '重賞'
+    elif any(k in s for k in ('OP', 'ｵｰﾌﾟﾝ', 'オープン', '(L)', 'L')):
+        cat = 'OP・L'
+    else:
+        cat = 'OP・L'  # ギャラクシーS等のオープン特別名のみ表記
+    return cat, is_shogai, is_handicap
+
 def is_2_3yo_race(cls_str, is_shogai=False):
     if is_shogai:
         return False
@@ -235,12 +267,9 @@ def fmt_idx_html(label, val, rk, extra=""):
     if pd.notna(rk):
         try:
             r_int = int(float(rk))
-            if r_int == 1:
-                return f'<span class="idx-r1">{txt}</span>'
-            if r_int == 2:
-                return f'<span class="idx-r2">{txt}</span>'
-            if r_int == 3:
-                return f'<span class="idx-r3">{txt}</span>'
+            if r_int == 1: return f'<span class="idx-r1">{txt}</span>'
+            if r_int == 2: return f'<span class="idx-r2">{txt}</span>'
+            if r_int == 3: return f'<span class="idx-r3">{txt}</span>'
         except Exception:
             pass
     return f'<span class="idx-ot">{txt}</span>'
@@ -253,11 +282,11 @@ def _find_col(cols, candidates):
     return None
 
 # =========================================================
-# 2B. マスターZIP/CSV 軽量キャッシュ読込＆前走ハイレベル自動判定
+# 2B. マスターZIP/CSV 軽量キャッシュ読込＆前走HL・キャリア・前走人気 自動補完
 # =========================================================
 @st.cache_data(show_spinner=False)
 def load_master_slim(file_bytes_or_path, is_zip=False):
-    cols_need = ['日付8', '場R', '馬名', '血統登録番号', '結果着順']
+    want_cols = ['日付8', '場R', '馬名', '血統登録番号', '結果着順', '人気', 'キャリア']
     mdf = None
     if is_zip:
         zf_src = io.BytesIO(file_bytes_or_path) if isinstance(file_bytes_or_path, (bytes, bytearray)) else file_bytes_or_path
@@ -266,13 +295,23 @@ def load_master_slim(file_bytes_or_path, is_zip=False):
             if not csv_names:
                 return pd.DataFrame()
             with z.open(csv_names[0]) as f:
-                mdf = pd.read_csv(f, usecols=cols_need, low_memory=False)
+                avail = pd.read_csv(f, nrows=0).columns.tolist()
+            use_c = [c for c in want_cols if c in avail]
+            with z.open(csv_names[0]) as f:
+                mdf = pd.read_csv(f, usecols=use_c, low_memory=False)
     else:
         src = io.BytesIO(file_bytes_or_path) if isinstance(file_bytes_or_path, (bytes, bytearray)) else file_bytes_or_path
-        mdf = read_csv_auto(src, header=0, usecols=cols_need)
+        head = read_csv_auto(src, header=0)
+        if head is not None:
+            use_c = [c for c in want_cols if c in head.columns]
+            mdf = head[use_c].copy()
 
-    if mdf is None or mdf.empty:
+    if mdf is None or mdf.empty or '日付8' not in mdf.columns:
         return pd.DataFrame()
+
+    for opt_c in ('人気', 'キャリア'):
+        if opt_c not in mdf.columns:
+            mdf[opt_c] = np.nan
 
     res_s = mdf['結果着順'].fillna('').astype(str).str.strip()
     mdf = mdf[~res_s.isin(['', '消', '除', 'nan'])].copy()
@@ -283,26 +322,29 @@ def load_master_slim(file_bytes_or_path, is_zip=False):
     mdf = mdf[mdf['着順'].notna()].copy()
 
     mdf['日付8'] = pd.to_numeric(mdf['日付8'], errors='coerce').astype(int)
+    mdf['人気'] = pd.to_numeric(mdf['人気'], errors='coerce')
+    mdf['キャリア'] = pd.to_numeric(mdf['キャリア'], errors='coerce')
     mdf['馬名_k'] = mdf['馬名'].apply(clean_name)
     mdf['血統登録番号'] = mdf['血統登録番号'].astype(str).str.strip()
     mdf['race_key'] = mdf['日付8'].astype(str) + '_' + mdf['場R'].astype(str).str.strip()
     mdf['win'] = (mdf['着順'] == 1).astype(np.int8)
     mdf['top3'] = (mdf['着順'] <= 3).astype(np.int8)
     mdf['top5'] = (mdf['着順'] <= 5).astype(np.int8)
-    return mdf[['日付8', '場R', '馬名_k', '血統登録番号', 'race_key', 'win', 'top3', 'top5']].reset_index(drop=True)
+    return mdf[['日付8', '場R', '馬名_k', '血統登録番号', 'race_key', 'win', 'top3', 'top5', '人気', 'キャリア']].reset_index(drop=True)
 
-def merge_high_level_prev(df, mdf):
+def merge_master_features(df, mdf):
     df['前走race_key'] = np.nan
     df['相手次走3着内'] = np.nan
     df['相手次走5着内'] = np.nan
     df['相手次走1着'] = np.nan
+    df['推定キャリア'] = np.nan
+    df['前走人気_補完'] = np.nan
     if mdf is None or mdf.empty:
         return df, 0, 0, 0
 
     max_year = int(mdf['日付8'].max() // 10000)
     df['target_date8'] = df['日付_k'].apply(lambda s: parse_target_date8(s, default_year=max_year))
 
-    # 対象日付ごとに直近3年分へ絞って高速計算（リークなし：next_date8 < target_date8）
     for d8 in df['target_date8'].unique():
         idx_mask = (df['target_date8'] == d8)
         target_names = set(df.loc[idx_mask, '馬名_k'])
@@ -321,6 +363,8 @@ def merge_high_level_prev(df, mdf):
         latest_prev = m_prev.sort_values('日付8').drop_duplicates('馬名_k', keep='last').set_index('馬名_k')
         mapped_rk = df.loc[idx_mask, '馬名_k'].map(latest_prev['race_key'])
         df.loc[idx_mask, '前走race_key'] = mapped_rk
+        df.loc[idx_mask, '前走人気_補完'] = df.loc[idx_mask, '馬名_k'].map(latest_prev['人気'])
+        df.loc[idx_mask, '推定キャリア'] = df.loc[idx_mask, '馬名_k'].map(latest_prev['キャリア']) + 1
 
         prev_keys = set(mapped_rk.dropna().unique())
         m_opp_before = m_rec[(m_rec['race_key'].isin(prev_keys)) & (m_rec['next_date8'] < d8)]
@@ -333,9 +377,9 @@ def merge_high_level_prev(df, mdf):
         df.loc[idx_mask, '相手次走1着'] = mapped_rk.map(opp_w).fillna(0).where(mapped_rk.notna())
 
     matched_n = int(df['前走race_key'].notna().sum())
-    hl3_4_n = int((df['相手次走3着内'] >= 4).sum())
+    hl3_5_n = int((df['相手次走3着内'] >= 5).sum())
     hl5_7_n = int((df['相手次走5着内'] >= 7).sum())
-    return df, matched_n, hl3_4_n, hl5_7_n
+    return df, matched_n, hl3_5_n, hl5_7_n
 
 # =========================================================
 # 3. 統合CSV・調教CSV読込
@@ -404,6 +448,11 @@ def load_integrated_csv(file_or_path):
     df['枠番'] = df.groupby('レースキー', sort=False)['馬番'].transform(parse_waku)
     df['馬ID_表示'] = df['場R_k'] + ' ' + df['馬番'].astype(int).astype(str) + '番 ' + df['馬名'].astype(str)
 
+    cls_parsed = df['クラス'].apply(parse_class_info)
+    df['クラス区分'] = [x[0] for x in cls_parsed]
+    df['is_障害'] = [x[1] for x in cls_parsed]
+    df['is_ハンデ'] = [x[2] for x in cls_parsed]
+
     # 取消除外前（全予定馬ベース）でレース内SD・頭数補正SD偏差値・新SDランクを確定
     grp_all = df.groupby('レースキー', sort=False)
     df['予定頭数'] = grp_all['馬番'].transform('count')
@@ -430,7 +479,7 @@ def load_integrated_csv(file_or_path):
     a1_map = df[df['ARMS順'] == 1].groupby('レースキー')['馬番'].apply(set).to_dict()
     df['F1_eq_A1'] = [len(f1_map.get(k, set()) & a1_map.get(k, set())) > 0 for k in df['レースキー']]
 
-    is_sh = df['クラス'].astype(str).str.contains('新馬')
+    is_sh = df['クラス区分'] == '新馬'
     df['SD信頼ランク'] = np.select(
         [
             is_sh,
@@ -441,9 +490,9 @@ def load_integrated_csv(file_or_path):
         ['新馬', 'S', 'A', 'C'],
         default='B'
     )
-    df['is_Fhi_Alo'] = (~is_sh) & (df['F_sd_z'] >= F_SD_Z_Q60) & (df['ARMS_sd_z'] < A_SD_Z_Q40)
+    df['is_Fhi_Alo'] = (~is_sh) & (~df['is_障害']) & (df['F_sd_z'] >= F_SD_Z_Q60) & (df['ARMS_sd_z'] < A_SD_Z_Q40)
 
-    # 取消・除外馬のみ除外（発走前の元順位・SDランクは繰り上げ・再計算しない）
+    # 取消・除外馬のみ除外（発走前の元順位・SDランクは繰り上げない）
     df['結果文字'] = df['結果着順'].astype(str).str.strip()
     df = df[~df['結果文字'].isin(['消', '除'])].copy()
     return df.reset_index(drop=True), layout_name
@@ -526,14 +575,15 @@ def merge_training_csv(df, hanro_file=None, wood_file=None, weekend_hanro_file=N
                 df['ウッド1F'] = df['馬名_k'].map(wm['w1'])
                 wood_hits = int(df['ウッド5F'].notna().sum())
 
+    df['坂路4F順'] = df.groupby('レースキー')['坂路4F'].rank(ascending=True, method='min')
     df['坂路1F順'] = df.groupby('レースキー')['坂路1F'].rank(ascending=True, method='min')
     df['ウッド1F順'] = df.groupby('レースキー')['ウッド1F'].rank(ascending=True, method='min')
     return df, hanro_hits, wood_hits, weekend_hits
 
 # =========================================================
-# 4. V3.3.3 スコアリング（前走HL5着短縮＋HL3着巻返＋30厩舎＋頭数補正SD＋最強3強）
+# 4. V3.4 2階建て評価エンジン（通常ロジック ＋ 超最強ロジック）
 # =========================================================
-def calc_v333_scores(df, cushion_val=None, z11_confirmed_ids=None):
+def evaluate_v34(df, cushion_val=None, z11_confirmed_ids=None):
     z11_confirmed_ids = set(z11_confirmed_ids or [])
 
     df['頭数'] = df.groupby('レースキー')['馬番'].transform('count')
@@ -551,20 +601,41 @@ def calc_v333_scores(df, cushion_val=None, z11_confirmed_ids=None):
     )
     df['F3評価'] = np.where(f3_cnt == 3, 'S', np.where(f3_cnt == 2, 'A', np.where(f3_cnt == 1, 'B', '-')))
 
-    scores, badges_list, tiers, top3_tags = [], [], [], []
+    norm_scores, badges_list = [], []
+    super_ranks, super_details, super_excl_reasons = [], [], []
+
     for _, r in df.iterrows():
         sc = 0.0
         bg = []
-        t3_tag = []
+
         cls = str(r['クラス'])
+        cls_cat = str(r['クラス区分'])
+        is_shogai = bool(r['is_障害'])
+        is_handi = bool(r['is_ハンデ'])
+        is_shinba = (cls_cat == '新馬')
+        is_mishori = (cls_cat == '未勝利')
+        is_1win_plus = (not is_shinba) and (not is_mishori) and (not is_shogai)
+        is_young = is_2_3yo_race(cls, is_shogai=is_shogai)
+
         turf = str(r['芝ダ']).strip()
         prev_td = str(r['前芝ダ']).strip()
         curr_td = str(r['今芝ダ']).strip() or turf
+        td_chg = f"{prev_td}→{curr_td}" if (prev_td in ('芝', 'ダ') and curr_td in ('芝', 'ダ')) else ''
+        is_same_td = (prev_td in ('芝', 'ダ')) and (prev_td == curr_td)
+
         dist = int(r['距離']) if pd.notna(r['距離']) else 0
         dist_diff = r['距離差']
         waku = int(r['枠番']) if pd.notna(r['枠番']) else 0
-        wt = r['前走馬体重'] if pd.notna(r['前走馬体重']) else 0
-        kankaku = r['間隔'] if pd.notna(r['間隔']) else 0
+        wt = r['前走馬体重'] if pd.notna(r['前走馬体重']) else np.nan
+        kankaku = r['間隔'] if pd.notna(r['間隔']) else np.nan
+        career = r['推定キャリア']
+        prev_pop = r['前走人気_補完']
+        p_ch = r['前着']
+        p_diff = r['前走着差']
+        p_3f = r['前走上3F順位']
+        p_leg = str(r['前走脚質']).strip()
+        is_cont = bool(r['継続騎乗'])
+
         f_val, f_rk = r['F指数'], r['F順']
         f3_rank = r['F3評価']
         s_rk = r['S順']
@@ -572,380 +643,257 @@ def calc_v333_scores(df, cushion_val=None, z11_confirmed_ids=None):
         t_val, t_rk = r['TUA指数'], r['TUA順']
         c_rk = r['コース連順']
         fup = r['Fup2点']
-        p_ch = r['前着']
-        p_diff = r['前走着差']
-        p_3f = r['前走上3F順位']
         b_mo = r['生月']
         sire = str(r['種牡馬']).strip()
         bms = str(r['母父名']).strip()
         trainer = str(r['調教師']).strip()
         jo = str(r['場略']).strip()
+
         h4 = r['坂路4F']
+        h4_rk = r['坂路4F順']
         h_cls = str(r['坂路分類'])
         h1_rk = r['坂路1F順']
         wk_h = r['土日坂路']
         w5 = r['ウッド5F']
         w1 = r['ウッド1F']
         w1_rk = r['ウッド1F順']
-        f_gap = r['F差']
-        f_sd_z = r['F_sd_z']
-        a_sd_z = r['ARMS_sd_z']
         sd_rank = r['SD信頼ランク']
         is_fhi_alo = bool(r['is_Fhi_Alo'])
         opp_t3 = r['相手次走3着内']
         opp_t5 = r['相手次走5着内']
         horse_disp_id = r['馬ID_表示']
 
-        is_shinba = '新馬' in cls
-        is_mishori = '未勝利' in cls
-        is_shogai = ('障' in cls) or ('JG' in cls)
-        is_1win_plus = (not is_shinba) and (not is_mishori) and (not is_shogai)
-        is_3win_plus = any(k in cls for k in ('3勝', '1600万', 'OP', 'オープン', 'L', 'リステッド', 'G1', 'G2', 'G3', 'GI', 'GII', 'GIII'))
-        is_young = is_2_3yo_race(cls, is_shogai=is_shogai)
-
-        is_short = (0 < dist <= 1400)
-        is_mile_mid = (1500 <= dist <= 1800)
-        is_mid_1500_2200 = (1500 <= dist <= 2200)
-        is_wood_mid = pd.notna(w1) and (11.5 <= w1 <= 11.9)
-        is_f70_tua1 = pd.notna(f_val) and (f_val >= 70) and (t_rk == 1)
         has_any_top3 = any(pd.notna(x) and x <= 3 for x in (f_rk, s_rk, a_rk, t_rk))
-        is_same_td = (prev_td != '') and (prev_td != 'nan') and (prev_td == curr_td)
-        is_td_change = (prev_td != '') and (prev_td != 'nan') and (prev_td != curr_td)
-        exempt_b1_penalty = False
 
-        # 基礎順位スコア
+        # =================================================
+        # 【ロジック②】通常ロジック（全レース・WIN5序列用）
+        # =================================================
         if pd.notna(f_rk) and f_rk <= 3: sc += (4 - f_rk) * 8
         if pd.notna(s_rk) and s_rk <= 3: sc += (4 - s_rk) * 5
         if pd.notna(a_rk) and a_rk <= 3: sc += (4 - a_rk) * 6
         if pd.notna(t_rk) and t_rk <= 3: sc += (4 - t_rk) * 6
 
-        # =================================================
-        # 【第1階層】前走HL（5着7+短縮 & 3着4+巻返）・最強3強・頭数補正SD・30厩舎
-        # =================================================
-
-        # ★ V3.3.3：前走ハイレベル戦 統合判定（二重加点防止）
-        hl5_bonus = 0
-        hl3_bonus = 0
-        hl5_penalty = 0
-
-        # (A) 相手次走5着内 7頭以上 × 距離差・同馬場（前半111%→後半126%再現）
-        if pd.notna(opp_t5) and opp_t5 >= 7:
-            o5 = int(opp_t5)
-            is_dist_short = pd.notna(dist_diff) and (dist_diff < 0)
-            is_dist_long  = pd.notna(dist_diff) and (dist_diff > 0)
-            has_at_top3 = (pd.notna(a_rk) and a_rk <= 3) or (pd.notna(t_rk) and t_rk <= 3)
-
-            if is_dist_short and is_same_td:
-                if has_at_top3:
-                    hl5_bonus = 24
-                    bg.append((f'👑HL5着{o5}頭×短縮×指数(単117%)', 'b-king'))
-                    t3_tag.append(f'HL5着短縮×指数({o5})')
-                else:
-                    hl5_bonus = 14
-                    bg.append((f'🔥HL5着{o5}頭×短縮同馬場(単118%)', 'b-gold'))
-                    t3_tag.append(f'HL5着短縮({o5})')
-            elif is_dist_long:
-                hl5_penalty -= 12
-                bg.append((f'⚠️HL5着{o5}頭×延長(消)', 'b-red'))
-            if is_td_change:
-                hl5_penalty -= 10
-                bg.append((f'⚠️HL5着{o5}頭×芝ダ替(割引)', 'b-red'))
-
-        # (B) 相手次走3着内 4頭以上 × 前走4着以下巻き返し（5年連続単100%超）
-        if pd.notna(opp_t3) and opp_t3 >= 4:
-            o3 = int(opp_t3)
-            is_hl_train = (h_cls in ('A1', 'A2', 'A3')) or (pd.notna(w1) and w1 <= 11.4)
-            if pd.notna(p_ch) and p_ch >= 4 and pd.notna(a_rk) and a_rk <= 3 and is_hl_train:
-                hl3_bonus = 26 if p_ch >= 10 else 22
-                if p_ch >= 10:
-                    bg.append((f'🔥HL巻返大敗一変(3着{o3}頭)', 'b-king'))
-                    t3_tag.append(f'HL巻返一変({o3})')
-                else:
-                    bg.append((f'🔥HL巻返×ARMS×調教(3着{o3}頭)', 'b-king'))
-                    t3_tag.append(f'HL巻返×調教({o3})')
-            elif pd.notna(p_ch) and p_ch >= 4 and pd.notna(a_rk) and a_rk <= 3:
-                hl3_bonus = 10
-                bg.append((f'📈HL巻返×ARMS(3着{o3}頭)', 'b-blue'))
-                t3_tag.append(f'HL巻返×ARMS({o3})')
-            elif hl5_bonus == 0 and hl5_penalty == 0:
-                hl3_bonus = 4
-                bg.append((f'前走HL(3着{o3}頭)', 'badge'))
-
-        # HL加点の統合（両方強い場合は上限を抑えて重複ボーナス+6pt）
-        if hl5_bonus > 0 and hl3_bonus >= 10:
-            sc += max(hl5_bonus, hl3_bonus) + 6
-        else:
-            sc += max(hl5_bonus, hl3_bonus)
-        sc += hl5_penalty
-
-        # ★ 最強3強②：ダートで食う（京都ダ1200m特化 / 1勝〜重賞）
-        if turf == 'ダ' and s_rk == 1 and waku >= 6 and wt >= 480:
-            if is_1win_plus:
-                sc += 50
-                bg.append(('💣ダ食(1勝+)', 'b-gold'))
-                t3_tag.append('ダ食(1勝+)')
-            else:
-                sc += 35
-                bg.append(('💣ダ食(下級)', 'b-blue'))
-            if pd.notna(t_rk) and t_rk <= 3:
-                sc += 15
-                bg.append(('×TUA3', 'b-gold'))
-            if jo == '京' and dist == 1200:
-                sc += 20
-                bg.append(('👑最強:京都ダ1200(単184%)', 'b-king'))
-                t3_tag.append('最強:京都ダ1200')
-
-        if a_rk == 1 and pd.notna(fup) and fup >= 5:
-            sc += 28
-            bg.append((f'🏆ARMS1×Fup{int(fup)}', 'b-gold'))
-
-        if bool(r['継続騎乗']) and pd.notna(fup) and fup >= 6 and is_3win_plus and pd.notna(p_ch) and (2 <= p_ch <= 5):
-            sc += 15
-            bg.append(('継続Fup上級', 'b-gold'))
-
-        # ★ 最強3強①：F72超 × ダート8枠 × 2〜3歳戦
         if pd.notna(f_val) and f_val > 72:
-            sc += 45
-            bg.append(('👑F72+', 'b-gold'))
-            if turf == 'ダ' and waku == 8:
-                sc += 18
-                if is_young:
-                    sc += 12
-                    bg.append(('👑最強:F72×ダ8枠若駒(勝53%)', 'b-king'))
-                    t3_tag.append('最強:F72×ダ8枠若駒')
-                else:
-                    bg.append(('👑F72×ダ8枠(勝52%)', 'b-gold'))
-                    t3_tag.append('F72×ダ8枠')
+            sc += 32
+            bg.append(('F72+', 'b-gold'))
         elif f3_rank == 'S':
             sc += 14
             bg.append(('F3要件S', 'b-blue'))
         elif f3_rank == 'A':
             sc += 8
             bg.append(('F3要件A', 'badge'))
-        elif f3_rank == 'B':
-            sc += 4
-            bg.append(('F3要件B(穴)', 'badge'))
 
-        # ★ 最強3強③：Z11（12週以上休み明け × 坂路A3 × 当日馬体重増）
-        if kankaku >= 12 and h_cls == 'A3':
-            if horse_disp_id in z11_confirmed_ids:
-                sc += 27
-                bg.append(('👑最強:Z11確定(直近3年130%+)', 'b-king'))
-                t3_tag.append('最強:Z11確定')
-            else:
-                sc += 15
-                bg.append(('🔥Z11候補(体重増で確定)', 'b-purp'))
-                t3_tag.append('Z11候補')
+        if turf == 'ダ' and s_rk == 1 and waku >= 6 and pd.notna(wt) and wt >= 480:
+            sc += (35 if is_1win_plus else 25)
+            bg.append(('ダ食', 'b-gold'))
+            if pd.notna(t_rk) and t_rk <= 3:
+                sc += 10
 
-        # ★ 頭数補正SD特注
-        if sd_rank == 'S' and f_rk == 1 and a_rk == 1:
-            sc += 14
-            bg.append(('💎SD-S級一致軸(複60%)', 'b-gold'))
-            t3_tag.append('SD-S級一致軸')
-
-        if is_fhi_alo and a_rk == 1:
-            sc += (22 if turf == 'ダ' else 18)
-            bg.append(('🎯F大×A小ARMS1(単100%)', 'b-king'))
-            t3_tag.append('F大×A小ARMS1')
-        elif (not is_shinba) and pd.notna(f_sd_z) and pd.notna(a_sd_z) and (f_sd_z < F_SD_Z_Q40) and (a_sd_z >= A_SD_Z_Q60) and a_rk == 1:
-            sc += 20
-            bg.append(('🔄非対称ARMS1(頭数補正)', 'b-gold'))
-
-        # ★ 特選30厩舎バイアス
-        if trainer in TRAINER_BIAS_RULES:
-            pat_code, tr_mode, tr_label = TRAINER_BIAS_RULES[trainer]
-            if match_trainer_pattern(pat_code, h4, h_cls, wk_h, w5, w1):
-                if tr_mode == 'SOLO':
-                    if has_any_top3:
-                        sc += (18 if trainer in ('森秀行', '吉村圭司', '武英智', '安田翔伍', '寺島良', '斎藤誠') else 15)
-                        bg.append((f'🔥{tr_label}◎', 'b-gold'))
-                        t3_tag.append(f'厩舎勝負:{tr_label}')
-                    else:
-                        sc += 12
-                        bg.append((f'💣{tr_label}(穴)', 'b-purp'))
-                        t3_tag.append(f'厩舎穴:{tr_label}')
-                elif tr_mode == 'IDX' and has_any_top3:
-                    sc += 12
-                    bg.append((f'🏇{tr_label}◎', 'b-grn'))
-
-        # F70×TUA1
-        if is_f70_tua1:
-            if h_cls == 'A3':
-                sc += 22
-                bg.append(('👑F70×TUA1×A3(複80%)', 'b-gold'))
-            elif h_cls == 'A2':
-                sc += 18
-                bg.append(('🏆F70×TUA1×A2(複99%)', 'b-gold'))
-            elif h_cls in ('B1', 'B2', 'B3'):
-                sc += 14
-                exempt_b1_penalty = True
-                bg.append(('⚡F70×TUA1×減速(単102%)', 'b-purp'))
-
-        # 主要指数クロス
         if f_rk == 1 and pd.notna(s_rk) and s_rk <= 3 and pd.notna(c_rk) and c_rk <= 3:
             sc += 12
             bg.append(('F1×S3×コース連', 'b-gold'))
-        if turf == 'ダ':
-            if f_rk == 1 and pd.notna(t_rk) and t_rk <= 3:
-                sc += 10
-                bg.append(('ダF1×TUA3', 'b-blue'))
-            elif t_rk == 1 and pd.notna(f_rk) and f_rk <= 3:
-                sc += 8
-                bg.append(('ダTUA1×F3', 'b-blue'))
-
-        # C馬
-        if pd.notna(a_rk) and a_rk <= 3 and pd.notna(w5) and w5 <= 69.9 and pd.notna(wk_h) and wk_h <= 59.9:
+        if turf == 'ダ' and f_rk == 1 and pd.notna(t_rk) and t_rk <= 3:
+            sc += 10
+            bg.append(('ダF1×TUA3', 'b-blue'))
+        if a_rk == 1 and pd.notna(fup) and fup >= 5:
+            sc += 16
+            bg.append((f'ARMS1×Fup{int(fup)}', 'b-gold'))
+        if sd_rank == 'S' and f_rk == 1 and a_rk == 1:
             sc += 12
-            bg.append(('🌟C馬', 'b-purp'))
+            bg.append(('SD-S一致軸', 'b-gold'))
+        if pd.notna(a_rk) and a_rk <= 3 and pd.notna(w5) and w5 <= 69.9 and pd.notna(wk_h) and wk_h <= 59.9:
+            sc += 10
+            bg.append(('C馬', 'b-purp'))
 
-        # 調教加点（二重加点防止：上限+25pt排他）
-        tr_bonus = 0
+        # 調教加点（上限+22pt）
+        tr_b = 0
         if h_cls == 'A3':
-            tr_bonus = max(tr_bonus, 22 if f_rk == 1 else 16)
+            tr_b = max(tr_b, 18 if f_rk == 1 else 14)
             bg.append(('坂路A3', 'b-grn'))
         elif h_cls in ('A1', 'A2') and f_rk == 1:
-            tr_bonus = max(tr_bonus, 10)
+            tr_b = max(tr_b, 8)
             bg.append((f'坂路{h_cls}', 'b-grn'))
-        elif pd.notna(h4) and h4 <= 51.5 and h_cls in ('B2', 'B3'):
-            tr_bonus = max(tr_bonus, 10)
-            bg.append(('猛時計仕上げ', 'b-grn'))
         if pd.notna(w1) and w1 <= 11.4:
-            tr_bonus = max(tr_bonus, 20 if f_rk == 1 else 14)
-            bg.append((f'ウッド{w1:.1f}', 'b-grn'))
-        if h1_rk == 1:
-            tr_bonus = min(25, tr_bonus + 5)
-            bg.append(('坂1F最速', 'b-grn'))
-        elif w1_rk == 1:
-            tr_bonus = min(25, tr_bonus + 5)
-            bg.append(('ウ1F最速', 'b-grn'))
-        sc += tr_bonus
+            tr_b = max(tr_b, 16 if f_rk == 1 else 12)
+            bg.append((f'W1F{w1:.1f}', 'b-grn'))
+        if h1_rk == 1: tr_b = min(22, tr_b + 4)
+        elif w1_rk == 1: tr_b = min(22, tr_b + 4)
+        sc += tr_b
 
-        if f_rk == 1 and pd.notna(f_gap):
-            if f_gap >= 5.2:
-                bg.append(('断層F1(連軸)', 'b-blue'))
-            elif f_gap <= 1.0:
-                sc += 4
-                bg.append(('混戦F1(妙味)', 'b-gold'))
-
-        # =================================================
-        # 【第2階層】強い減点・除外
-        # =================================================
+        # 通常ロジックの強い減点
         if pd.notna(fup) and fup == 1:
             sc -= 50
             bg.append(('⚠️Fup1(消)', 'b-red'))
-        if h_cls == 'B1' and not exempt_b1_penalty:
-            sc -= 18
+        if h_cls == 'B1':
+            sc -= 15
             bg.append(('⚠️坂路B1失速', 'b-red'))
-        if prev_td == 'ダ' and curr_td == '芝' and pd.notna(f_rk) and f_rk <= 3:
+        if td_chg == 'ダ→芝' and pd.notna(f_rk) and f_rk <= 3:
             sc -= 8
-            bg.append(('⚠️ダ→芝割引', 'b-red'))
+        if turf == 'ダ' and pd.notna(t_val) and t_val >= 190 and pd.notna(t_rk) and t_rk <= 3 and b_mo in (1, 2):
+            sc -= 8
 
-        if turf == 'ダ' and pd.notna(t_val) and t_val >= 190 and pd.notna(t_rk) and t_rk <= 3:
-            if b_mo in (1, 2):
-                sc -= 10
-                bg.append(('⚠️1-2月生', 'b-red'))
-            elif pd.notna(s_rk) and s_rk <= 8:
-                sc += 12
-                bg.append(('🎯ダTUA190+', 'b-blue'))
-        if pd.notna(p_ch) and p_ch == 2 and pd.notna(a_val) and a_val >= 120:
-            sc -= 6
-        if pd.notna(p_3f) and p_3f in (1, 2) and turf == 'ダ' and pd.notna(t_val) and t_val >= 190:
-            sc -= 6
-
-        # =================================================
-        # 【第3階層】補助加点・コース特性
-        # =================================================
-        if pd.notna(a_val) and a_val >= 120 and (not is_shinba) and (not is_shogai):
-            if r['ARMS120頭数'] <= 2:
-                sc += 10
-                bg.append(('ARMS120少数', 'b-blue'))
-            if pd.notna(p_diff) and p_diff >= 0.6:
-                sc += 6
-                bg.append(('巻返0.6s+', 'b-blue'))
-        if r['同馬番鞍数'] >= 2:
-            sc += 3
-            bg.append(('同馬番2鞍+', 'badge'))
-
+        # 母父・クッション値補助
         course_key = f'{jo}{turf}{dist}'
         track_key = f'{jo}{turf}'
-        if (bms, course_key) in BMS_COURSE_BONUS:
-            sc += 6
-            bg.append(('母父コース◎', 'b-grn'))
-        elif (bms, track_key) in BMS_TRACK_BONUS:
-            sc += 3
-            bg.append(('母父場○', 'badge'))
-
-        if turf == 'ダ':
-            if sire == 'ロードカナロア' and h_cls == 'A2' and (is_short or is_mile_mid):
-                sc += 6
-                bg.append(('ダカナロアA2◎', 'b-grn'))
-            elif sire == 'シニスターミニスター' and h_cls in ('A1', 'A2') and is_mile_mid:
-                sc += 6
-                bg.append(('ダシニスタ中A◎', 'b-grn'))
-            elif sire == 'ヘニーヒューズ' and h_cls == 'A2':
-                if is_short:
-                    sc += 6
-                    bg.append(('ダヘニー短A2◎', 'b-grn'))
-                elif is_mile_mid:
-                    sc -= 4
-                    bg.append(('⚠️ヘニー中A2割引', 'b-red'))
-            elif sire == 'パイロ' and h_cls == 'B1' and is_mile_mid:
-                bg.append(('パイロB1中距※', 'badge'))
-
-            if jo == '名' and is_short and h_cls == 'A1':
-                sc += 6
-                bg.append(('中京ダ短×A1', 'b-blue'))
-            elif jo == '福' and is_mile_mid and h_cls == 'A1':
-                sc += 6
-                bg.append(('福島ダ中×A1', 'b-blue'))
-            elif jo == '中' and is_mile_mid and h_cls == 'A2':
-                sc += 5
-                bg.append(('中山ダ中×A2', 'b-blue'))
-
+        if (bms, course_key) in BMS_COURSE_BONUS: sc += 5
+        elif (bms, track_key) in BMS_TRACK_BONUS: sc += 2
         if turf == '芝' and cushion_val is not None:
             if cushion_val >= 10.0:
-                if sire in SIRE_HARD_UP:
-                    sc += 5
-                    bg.append(('硬馬場種牡馬◎', 'b-grn'))
-                elif sire in SIRE_HARD_DOWN:
-                    sc -= 5
-                    bg.append(('硬馬場割引', 'b-red'))
+                if sire in SIRE_HARD_UP: sc += 4
+                elif sire in SIRE_HARD_DOWN: sc -= 4
             elif cushion_val <= 9.9 and sire in SIRE_SOFT_UP:
-                sc += 4
-                bg.append(('軟標種牡馬○', 'b-blue'))
+                sc += 3
 
-            is_cv_std = (9.0 <= cushion_val <= 9.9)
-            is_cv_hard = (cushion_val >= 10.0)
-            s_top3 = (pd.notna(s_rk) and s_rk <= 3)
-            if jo == '中' and is_mid_1500_2200 and h_cls == 'A1' and (is_cv_std or is_cv_hard):
-                sc += 5
-                bg.append(('中山芝中×A1◎', 'b-grn'))
-            if jo == '阪' and is_mile_mid and s_top3 and h_cls == 'A2' and is_cv_std:
-                sc += 6
-                bg.append(('阪神芝×S3×A2', 'b-grn'))
-            if jo == '中' and is_mile_mid and s_top3 and is_wood_mid and is_cv_hard:
-                sc += 6
-                bg.append(('中山芝硬×S3×W', 'b-grn'))
-            if jo == '福' and is_short and s_top3 and h_cls == 'A1' and is_cv_std:
-                sc += 6
-                bg.append(('福島芝短×S3×A1', 'b-grn'))
+        # =================================================
+        # 【ロジック①】超最強ロジック（4ロジック統合・クラス別・地雷除外・S特注・SSブースト）
+        # =================================================
+        hit_levels = []   # list of (rank_str, detail_str)
+        excl_notes = []   # list of exclusion reason strings
 
-        scores.append(round(sc, 1))
+        # --- L1: 前走HL5着内7頭+ × 距離短縮 ---
+        if pd.notna(opp_t5) and opp_t5 >= 7 and pd.notna(dist_diff) and dist_diff < 0:
+            l1_ex = []
+            if not (cls_cat == '未勝利' or (cls_cat == '3勝クラス' and not is_handi) or is_handi):
+                l1_ex.append(f'対象外クラス({cls_cat})')
+            if pd.notna(career) and career >= 16: l1_ex.append('16戦+')
+            if td_chg == 'ダ→芝': l1_ex.append('ダ→芝')
+            if pd.notna(p_ch) and p_ch <= 3: l1_ex.append('前走1-3着')
+            if pd.notna(prev_pop) and prev_pop <= 5: l1_ex.append('前走1-5人気')
+            if h_cls == 'B2': l1_ex.append('坂路B2')
+            if pd.notna(kankaku) and kankaku <= 5: l1_ex.append('間隔5週↓')
+
+            if l1_ex:
+                excl_notes.append(f"L1除外:{','.join(l1_ex[:2])}")
+            else:
+                is_l1_s = (
+                    (pd.notna(career) and career <= 3 and (is_same_td or p_leg in ('中', '後') or (pd.notna(p_3f) and p_3f >= 10)))
+                    or (pd.notna(p_ch) and p_ch >= 10 and pd.notna(w5) and w5 <= 67.9)
+                )
+                if pd.notna(opp_t3) and opp_t3 >= 5:
+                    hit_levels.append(('👑SS特注', f'L1:HL5着{int(opp_t5)}短縮×3着{int(opp_t3)}'))
+                elif is_l1_s:
+                    hit_levels.append(('🔥S特注', f'L1:HL5着{int(opp_t5)}短縮S'))
+                else:
+                    hit_levels.append(('💎クリーン', f'L1:HL5着{int(opp_t5)}短縮'))
+
+        # --- L2: F大×A小のARMS1 ---
+        if is_fhi_alo and a_rk == 1:
+            l2_ex = []
+            if is_handi or (cls_cat not in ('1勝クラス', '2勝クラス', '3勝クラス', '重賞')):
+                l2_ex.append('ハンデ/対象外クラス')
+            if pd.notna(kankaku) and kankaku <= 5: l2_ex.append('間隔5週↓')
+            if is_cont: l2_ex.append('継続騎乗')
+            if h_cls in ('B1', 'B2'): l2_ex.append(f'坂路{h_cls}')
+            if h4_rk == 1: l2_ex.append('坂4F1位過剰')
+            if pd.notna(p_diff) and (1.0 <= p_diff <= 1.9): l2_ex.append('着差1.0-1.9')
+
+            if l2_ex:
+                excl_notes.append(f"L2除外:{','.join(l2_ex[:2])}")
+            else:
+                h4_low = pd.isna(h4_rk) or (h4_rk >= 7)
+                is_l2_s = (
+                    (pd.notna(p_ch) and p_ch >= 4 and (td_chg == 'ダ→ダ' or h4_low))
+                    or (pd.notna(career) and (8 <= career <= 15) and h4_low)
+                )
+                if is_l2_s:
+                    hit_levels.append(('🔥S特注', 'L2:F大A小ARMS1(S)'))
+                else:
+                    hit_levels.append(('💎クリーン', 'L2:F大A小ARMS1'))
+
+        # --- L3: 特選30厩舎 ---
+        if trainer in TRAINER_BIAS_RULES:
+            pat_code, tr_mode, tr_label = TRAINER_BIAS_RULES[trainer]
+            if match_trainer_pattern(pat_code, h4, h_cls, wk_h, w5, w1) and (tr_mode == 'SOLO' or has_any_top3):
+                l3_ex = []
+                if is_shogai: l3_ex.append('障害')
+                if h_cls == 'B1': l3_ex.append('坂路B1')
+                if pd.notna(w5) and w5 >= 70.0: l3_ex.append('W70s+')
+                if pd.notna(dist_diff) and dist_diff >= 400: l3_ex.append('大幅延長')
+                if pd.notna(w1_rk) and w1_rk >= 4: l3_ex.append('W1F4位↓')
+                if pd.notna(p_diff) and p_diff <= 0.0: l3_ex.append('前走勝')
+
+                if l3_ex:
+                    excl_notes.append(f"L3除外({tr_label}):{','.join(l3_ex[:2])}")
+                else:
+                    is_l3_s = (
+                        (pd.notna(dist_diff) and dist_diff == 0 and td_chg == 'ダ→ダ')
+                        or (h_cls in ('A3', 'B2') and pd.notna(h4_rk) and h4_rk <= 3)
+                        or (pd.notna(kankaku) and kankaku >= 6 and pd.notna(dist_diff) and dist_diff == 0)
+                    )
+                    h_tag = '[ハンデ◎]' if is_handi else ''
+                    if is_l3_s:
+                        hit_levels.append(('🔥S特注', f'L3:{tr_label}{h_tag}'))
+                    else:
+                        hit_levels.append(('💎クリーン', f'L3:{tr_label}{h_tag}'))
+
+        # --- L4: 最強3強 ---
+        c_f72 = pd.notna(f_val) and (f_val > 72) and (turf == 'ダ') and (waku == 8) and is_young
+        c_kyo = (jo == '京') and (turf == 'ダ') and (dist == 1200) and (s_rk == 1) and (waku >= 6) and pd.notna(wt) and (wt >= 480)
+        c_z11 = pd.notna(kankaku) and (kankaku >= 12) and (h_cls == 'A3') and (horse_disp_id in z11_confirmed_ids)
+        c_z11_cand = pd.notna(kankaku) and (kankaku >= 12) and (h_cls == 'A3') and (horse_disp_id not in z11_confirmed_ids)
+
+        if c_f72 or c_kyo or c_z11:
+            l4_name = 'F72ダ8枠' if c_f72 else ('京都ダ1200' if c_kyo else 'Z11確定')
+            l4_ex = []
+            if is_shogai: l4_ex.append('障害')
+            if is_handi: l4_ex.append('ハンデ戦(即消)')
+            if pd.notna(wt) and wt <= 479: l4_ex.append('479kg↓')
+            if pd.notna(dist_diff) and (100 <= dist_diff <= 300): l4_ex.append('距離延長')
+            if td_chg == 'ダ→芝': l4_ex.append('ダ→芝')
+            if h_cls == 'B1': l4_ex.append('坂路B1')
+            if pd.notna(w5) and w5 >= 70.0: l4_ex.append('W70s+')
+            if p_leg == '後': l4_ex.append('前走後方')
+
+            if l4_ex:
+                excl_notes.append(f"L4除外({l4_name}):{','.join(l4_ex[:2])}")
+            else:
+                is_l4_s = (
+                    (pd.notna(p_3f) and p_3f >= 6 and pd.notna(wk_h) and wk_h <= 59.9)
+                    or (pd.notna(wt) and wt >= 500 and pd.notna(p_3f) and p_3f >= 6)
+                    or (pd.notna(wt) and wt >= 500 and pd.notna(wk_h) and wk_h <= 59.9)
+                )
+                if pd.notna(opp_t3) and opp_t3 >= 5:
+                    hit_levels.append(('👑SS特注', f'L4:{l4_name}×3着{int(opp_t3)}'))
+                elif is_l4_s:
+                    hit_levels.append(('🔥S特注', f'L4:{l4_name}(S)'))
+                else:
+                    hit_levels.append(('💎クリーン', f'L4:{l4_name}'))
+        elif c_z11_cand:
+            bg.append(('Z11候補(体重増でL4確定)', 'b-purp'))
+
+        # 最終の超最強ランク決定
+        if hit_levels:
+            hit_levels.sort(key=lambda x: SUPER_RANK_ORDER[x[0]])
+            best_rk = hit_levels[0][0]
+            det_str = ' / '.join([d for _, d in hit_levels])
+            super_ranks.append(best_rk)
+            super_details.append(det_str)
+            super_excl_reasons.append(' / '.join(excl_notes))
+        elif excl_notes:
+            super_ranks.append('⚠️除外')
+            super_details.append('')
+            super_excl_reasons.append(' / '.join(excl_notes))
+        else:
+            super_ranks.append('-')
+            super_details.append('')
+            super_excl_reasons.append('')
+
+        norm_scores.append(round(sc, 1))
         badges_list.append(bg)
-        tiers.append('TOP' if sc >= 70 else ('HOLE' if sc >= 40 else ('BOMB' if sc >= 20 else 'LOW')))
-        top3_tags.append(' / '.join(t3_tag))
 
-    df['V33スコア'] = scores
+    df['通常スコア'] = norm_scores
+    df['通常順'] = df.groupby('レースキー')['通常スコア'].rank(ascending=False, method='min')
     df['バッジ'] = badges_list
-    df['ランク'] = tiers
-    df['特注タグ'] = top3_tags
-    df['スコア順'] = df.groupby('レースキー')['V33スコア'].rank(ascending=False, method='min')
+    df['超最強ランク'] = super_ranks
+    df['超最強詳細'] = super_details
+    df['除外理由'] = super_excl_reasons
+    df['超最強順キー'] = df['超最強ランク'].map(SUPER_RANK_ORDER)
     return df
 
 # =========================================================
-# 5. UI & 左サイドバー
+# 5. UI & 左サイドバー（ワンクリックモード切替）
 # =========================================================
-st.title("🏇 JRA競馬予想 V3.3.3（マスター連携・HL5着短縮対応）")
+st.title("🏇 JRA競馬予想 V3.4（通常＋超最強 2階建て・WIN5対応）")
 
 def pick_csv(uploaded, keywords, exclude_keywords=None, exts=("*.csv",)):
     if uploaded is not None:
@@ -962,26 +910,35 @@ def pick_csv(uploaded, keywords, exclude_keywords=None, exts=("*.csv",)):
     if not files:
         return None
     files.sort(key=lambda f: (
+        0 if 'slim' in os.path.basename(f).lower() else 1,
+        0 if 'full2026' in os.path.basename(f).lower() else 1,
         0 if '新gas' in os.path.basename(f).lower() else 1,
-        0 if '1227' in os.path.basename(f).lower() else 1,
         -int(re.search(r'(\d{4})', os.path.basename(f)).group(1)) if re.search(r'(\d{4})', os.path.basename(f)) else 0,
         os.path.basename(f)
     ))
     return files[0]
 
 with st.sidebar:
+    st.header("🎯 表示モード（ワンクリック切替）")
+    view_mode = st.radio(
+        "モード選択",
+        ["📊 全レース（通常＋超最強）", "👑 超最強のみ（SS/S/クリーン）", "🎯 WIN5支援（10〜11R自動抽出）"],
+        index=0
+    )
+
+    st.divider()
     st.header("📂 データ読込")
     up_main = st.file_uploader("全指数統合CSV（旧51列・新GAS51列）", type=["csv"])
     up_hanro = st.file_uploader("坂路調教CSV（任意）", type=["csv"])
     up_wood = st.file_uploader("ウッド調教CSV（任意）", type=["csv"])
     up_wk_hanro = st.file_uploader("土日坂路CSV（C馬用・任意）", type=["csv"])
-    up_master = st.file_uploader("過去マスターZIP/CSV（前走HL自動判定・任意）", type=["zip", "csv"])
+    up_master = st.file_uploader("マスターZIP/CSV（スリム版・完全版両対応）", type=["zip", "csv"])
 
-main_src = pick_csv(up_main, ['新gas', '指数', '統合'], ['坂路', 'ウッド', 'cushion', 'master', 'train', '全期間'])
+main_src = pick_csv(up_main, ['新gas', '指数', '統合'], ['坂路', 'ウッド', 'cushion', 'master', 'train', '全期間', 'cross_4logics'])
 hanro_src = pick_csv(up_hanro, ['坂路'], ['土日', 'master', 'train'])
 wk_hanro_src = pick_csv(up_wk_hanro, ['土日'], ['master', 'train'])
 wood_src = pick_csv(up_wood, ['ウッド'], ['master', 'train'])
-master_src = pick_csv(up_master, ['master', 'integrated'], [], exts=("*.zip", "*.csv"))
+master_src = pick_csv(up_master, ['master_slim', 'master', 'integrated'], ['cross_4logics'], exts=("*.zip", "*.csv"))
 
 if main_src is None:
     st.info("左のサイドバーから全指数統合CSVをアップロードしてください。")
@@ -996,125 +953,76 @@ df_tr, hanro_hits, wood_hits, wk_hits = merge_training_csv(
     df_raw, hanro_file=hanro_src, wood_file=wood_src, weekend_hanro_file=wk_hanro_src
 )
 
-# マスター連携（前走ハイレベル戦の自動判定）
-hl_matched, hl3_4_cnt, hl5_7_cnt = 0, 0, 0
+hl_matched, hl3_5_cnt, hl5_7_cnt = 0, 0, 0
 if master_src is not None:
-    with st.spinner("マスターデータから前走ハイレベル戦（3着内・5着内）を自動判定中..."):
+    with st.spinner("マスターデータから前走HL・キャリア・前走人気を自動補完中..."):
         if isinstance(master_src, str):
             is_z = master_src.lower().endswith('.zip')
             mdf_slim = load_master_slim(master_src, is_zip=is_z)
         else:
             is_z = master_src.name.lower().endswith('.zip')
             mdf_slim = load_master_slim(master_src.getvalue(), is_zip=is_z)
-        df_tr, hl_matched, hl3_4_cnt, hl5_7_cnt = merge_high_level_prev(df_tr, mdf_slim)
+        df_tr, hl_matched, hl3_5_cnt, hl5_7_cnt = merge_master_features(df_tr, mdf_slim)
 else:
     df_tr['前走race_key'] = np.nan
     df_tr['相手次走3着内'] = np.nan
     df_tr['相手次走5着内'] = np.nan
     df_tr['相手次走1着'] = np.nan
+    df_tr['推定キャリア'] = np.nan
+    df_tr['前走人気_補完'] = np.nan
 
 z11_candidates = df_tr[(df_tr['間隔'] >= 12) & (df_tr['坂路分類'] == 'A3')]['馬ID_表示'].tolist()
 
 with st.sidebar:
     st.divider()
-    st.header("⚖️ Z11 当日馬体重増（確定）")
+    st.header("⚖️ Z11 当日馬体重増（L4確定）")
     if z11_candidates:
-        z11_confirmed = st.multiselect(
-            "馬体重増で出走したZ11候補を選択（+12pt昇格）",
-            options=z11_candidates,
-            default=[]
-        )
+        z11_confirmed = st.multiselect("馬体重増で出走したZ11候補を選択", options=z11_candidates, default=[])
     else:
         st.caption("本日のZ11候補（12週+×坂路A3）は0頭です。")
         z11_confirmed = []
 
     st.divider()
-    st.header("📐 新SD信頼度・HL絞込")
-    sd_rank_filter = st.multiselect(
-        "頭数補正SDランク（S/A/B/C/新馬）",
-        ["S", "A", "B", "C", "新馬"],
-        default=["S", "A", "B", "C", "新馬"]
-    )
-    only_fhi_alo = st.checkbox("🎯 F大×A小（ARMS1狙いR）のみ", value=False)
-    only_hl = st.checkbox("🔥 前走HL（3着4+ / 5着7+短縮）のみ", value=False)
-
-    st.divider()
-    st.header("🔍 基本指数検索欄")
-    q_word = st.text_input("馬名・騎手・調教師・母父 検索", placeholder="例: ルメール / 森秀行")
-    f_min = st.number_input("F指数 下限", value=0.0, step=5.0)
-    arms_min = st.number_input("ARMS指数 下限", value=0.0, step=10.0)
-    tua_min = st.number_input("TUA指数 下限", value=0.0, step=10.0)
-    rank_max = st.selectbox("主要指数 順位上限（いずれか）", ["指定なし", "1位のみ", "2位以内", "3位以内", "5位以内"])
-    score_min = st.slider("V3.3.3スコア 下限", -60.0, 180.0, -60.0, 5.0)
-
-    st.divider()
-    st.header("✒️ 印・特注検索欄")
-    mark_word = st.text_input("印欄キーワード（印1〜4）", placeholder="例: ◎, ○, ▲, C, 1")
-    tier_filter = st.multiselect("ランク絞込", ["TOP", "HOLE", "BOMB", "LOW"], default=["TOP", "HOLE", "BOMB", "LOW"])
-    badge_word = st.text_input("バッジ・条件検索", placeholder="例: HL5着, HL巻返, 厩舎, 最強")
-    only_special = st.checkbox("👑 最強3強・HL特注・SD特注・厩舎勝負のみ", value=False)
+    st.header("🔍 絞込オプション")
+    sd_rank_filter = st.multiselect("SD信頼度ランク", ["S", "A", "B", "C", "新馬"], default=["S", "A", "B", "C", "新馬"])
+    q_word = st.text_input("馬名・騎手・調教師 検索", placeholder="例: ルメール / 森秀行")
     hide_fup1 = st.checkbox("Fup1（消し）を除外", value=False)
-
-    st.divider()
     use_cv = st.checkbox("芝クッション値を適用する", value=False)
     cv_val = st.slider("当日クッション値", 6.5, 12.0, 9.5, 0.1, disabled=not use_cv)
 
-df = calc_v333_scores(
-    df_tr,
-    cushion_val=(cv_val if use_cv else None),
-    z11_confirmed_ids=z11_confirmed
-)
+df = evaluate_v34(df_tr, cushion_val=(cv_val if use_cv else None), z11_confirmed_ids=z11_confirmed)
 
-sp_cnt = int((df['特注タグ'] != '').sum())
-fhi_alo_races = df[df['is_Fhi_Alo']]['レースキー'].nunique()
+ss_n = int((df['超最強ランク'] == '👑SS特注').sum())
+s_n  = int((df['超最強ランク'] == '🔥S特注').sum())
+c_n  = int((df['超最強ランク'] == '💎クリーン').sum())
 st.caption(
-    f"読込: `{src_label(main_src)}` [{layout_name}] | 👑特注: {sp_cnt}頭 | 🎯F大×A小: {fhi_alo_races}R | "
-    f"🔥前走HL: 3着4+={hl3_4_cnt}頭 / 5着7+={hl5_7_cnt}頭（照合{hl_matched}/{len(df)}） | "
-    f"坂路: {hanro_hits}件 | 土日坂路: {wk_hits}件 | ウッド: {wood_hits}件"
+    f"読込: `{src_label(main_src)}` [{layout_name}] | マスター: `{src_label(master_src)}` (照合{hl_matched}/{len(df)}) | "
+    f"👑SS:{ss_n}頭 / 🔥S:{s_n}頭 / 💎クリーン:{c_n}頭 | "
+    f"坂路:{hanro_hits} / 土日:{wk_hits} / ウッド:{wood_hits}"
 )
 
+# モード別フィルタ
 mask = pd.Series(True, index=df.index)
+if view_mode == "👑 超最強のみ（SS/S/クリーン）":
+    mask &= df['超最強ランク'].isin(['👑SS特注', '🔥S特注', '💎クリーン'])
+elif view_mode == "🎯 WIN5支援（10〜11R自動抽出）":
+    mask &= df['R番号'].isin([10, 11]) & (~df['is_障害'])
+
 if sd_rank_filter:
     mask &= df['SD信頼ランク'].isin(sd_rank_filter)
-if only_fhi_alo:
-    mask &= df['is_Fhi_Alo']
-if only_hl:
-    mask &= ((df['相手次走3着内'] >= 4) | ((df['相手次走5着内'] >= 7) & (df['距離差'] < 0)))
 if q_word.strip():
     kw = q_word.strip().lower()
     mask &= (
         df['馬名'].astype(str).str.lower().str.contains(kw, na=False)
         | df['騎手'].astype(str).str.lower().str.contains(kw, na=False)
         | df['調教師'].astype(str).str.lower().str.contains(kw, na=False)
-        | df['母父名'].astype(str).str.lower().str.contains(kw, na=False)
     )
-if f_min > 0:
-    mask &= df['F指数'].fillna(-1) >= f_min
-if arms_min > 0:
-    mask &= df['ARMS指数'].fillna(-1) >= arms_min
-if tua_min > 0:
-    mask &= df['TUA指数'].fillna(-1) >= tua_min
-if rank_max != "指定なし":
-    lim = {"1位のみ": 1, "2位以内": 2, "3位以内": 3, "5位以内": 5}[rank_max]
-    mask &= (df['F順'] <= lim) | (df['S順'] <= lim) | (df['ARMS順'] <= lim) | (df['TUA順'] <= lim)
-mask &= df['V33スコア'] >= score_min
-
-if mark_word.strip():
-    mw = mark_word.strip().lower()
-    mask &= df['印_結合'].astype(str).str.lower().str.contains(mw, na=False)
-if tier_filter:
-    mask &= df['ランク'].isin(tier_filter)
-if badge_word.strip():
-    bw = badge_word.strip().lower()
-    mask &= df['バッジ'].apply(lambda bg: any(bw in t.lower() for t, _ in bg))
-if only_special:
-    mask &= (df['特注タグ'] != '')
 if hide_fup1:
     mask &= ~(df['Fup2点'] == 1)
 
 df_f = df[mask].copy()
 if df_f.empty:
-    st.warning("検索条件に一致する馬がありません。サイドバーの条件を緩めてください。")
+    st.warning("現在のモード・条件に一致する馬がありません。左サイドバーのモードまたは絞込を変更してください。")
     st.stop()
 
 dates = sorted(list(dict.fromkeys(df_f['日付_k'].tolist())), reverse=True)
@@ -1129,37 +1037,50 @@ if len(venues) > 1:
 
 races = list(dict.fromkeys(df_view['場R_k'].tolist()))
 if not races:
-    st.warning("選択条件に一致するレースがありません。")
+    st.warning("対象レースがありません。")
     st.stop()
-
 if 'sel_race' not in st.session_state or st.session_state['sel_race'] not in races:
     st.session_state['sel_race'] = races[0]
 
-tab1, tab2, tab3, tab4 = st.tabs(["📊 レース別", "🎯 全R狙い目＆特注", "🎫 馬券パック", "🔎 検索結果一覧"])
+tab1, tab2, tab3, tab4 = st.tabs(["📊 レース別（2階建て）", "👑 超最強一覧", "🎯 WIN5支援パネル", "🎫 買い目パック"])
 
 with tab1:
     sel = st.pills("レース選択", races, default=st.session_state['sel_race'], key="p_tab1")
     if sel:
         st.session_state['sel_race'] = sel
-    sub = df_view[df_view['場R_k'] == st.session_state['sel_race']].sort_values('V33スコア', ascending=False)
+    # レース別は該当レースの全馬を表示（超最強モードでも比較しやすいよう同レース全員を表示）
+    sub_all = df[(df['日付_k'] == sel_date) & (df['場R_k'] == st.session_state['sel_race'])].copy()
+    sort_by = st.radio("並び順", ["通常ロジック順位", "超最強ランク優先"], horizontal=True, key="sort_t1")
+    if sort_by == "通常ロジック順位":
+        sub = sub_all.sort_values(['通常スコア', '超最強順キー'], ascending=[False, True])
+    else:
+        sub = sub_all.sort_values(['超最強順キー', '通常スコア'], ascending=[True, False])
+
     r0 = sub.iloc[0]
     dist_txt = f"{int(r0['距離'])}m" if pd.notna(r0['距離']) else ""
-    gap_txt = f" | F差:{r0['F差']:.1f}" if pd.notna(r0['F差']) else ""
-    sd_txt = f"SD:{r0['SD信頼ランク']} (F_z:{fmt_num(r0['F_sd_z'], '{:.1f}')} / A_z:{fmt_num(r0['ARMS_sd_z'], '{:.1f}')})"
-    st.subheader(f"{r0['日付_k']} {r0['場R_k']} {r0['クラス']} {r0['芝ダ']}{dist_txt}（{len(sub)}頭）")
+    handi_txt = "【ハンデ戦】" if bool(r0['is_ハンデ']) else ""
+    st.subheader(f"{r0['日付_k']} {r0['場R_k']}　{r0['クラス']}{handi_txt}　{r0['芝ダ']}{dist_txt}（{len(sub)}頭）")
     st.markdown(
-        f'<span style="font-size:12px;opacity:0.9;">📐 <b>{sd_txt}</b>{gap_txt} ｜ 指数順位色分け：'
-        f'<span class="idx-r1">1位</span> <span class="idx-r2">2位</span> <span class="idx-r3">3位</span></span>'
-        + ('<br><span style="font-size:12px;color:#f1c40f;font-weight:700;">🎯 F大×A小（ARMS1単勝＋馬連F1〜4位流し推奨R）</span>' if bool(r0['is_Fhi_Alo']) else ''),
+        f'<span style="font-size:12px;">📐 <b>SD信頼度: {r0["SD信頼ランク"]}</b> '
+        f'(F_z:{fmt_num(r0["F_sd_z"], "{:.1f}")} / A_z:{fmt_num(r0["ARMS_sd_z"], "{:.1f}")})　｜　'
+        f'指数色分け：<span class="idx-r1">1位</span> <span class="idx-r2">2位</span> <span class="idx-r3">3位</span></span>',
         unsafe_allow_html=True
     )
 
     for _, row in sub.iterrows():
-        cls_css = {'TOP': 'horse-card-top', 'HOLE': 'horse-card-hole', 'BOMB': 'horse-card-bomb'}.get(row['ランク'], 'horse-card-low')
-        b_html = ''.join(f'<span class="badge {c}">{t}</span>' for t, c in row['バッジ'])
+        srk = row['超最強ランク']
+        if srk == '👑SS特注':   cls_css, srk_badge = 'horse-card-ss',  f'<span class="badge b-ss">👑SS特注: {row["超最強詳細"]}</span>'
+        elif srk == '🔥S特注':  cls_css, srk_badge = 'horse-card-s',   f'<span class="badge b-s">🔥S特注: {row["超最強詳細"]}</span>'
+        elif srk == '💎クリーン': cls_css, srk_badge = 'horse-card-cln', f'<span class="badge b-cln">💎クリーン: {row["超最強詳細"]}</span>'
+        elif srk == '⚠️除外':   cls_css, srk_badge = ('horse-card-top' if row['通常順'] <= 3 else 'horse-card-low'), f'<span class="badge b-excl">⚠️{row["除外理由"]}</span>'
+        else:
+            cls_css = 'horse-card-top' if row['通常順'] <= 3 else ('horse-card-hole' if row['通常順'] <= 5 else 'horse-card-low')
+            srk_badge = ''
+
+        b_html = srk_badge + ''.join(f'<span class="badge {c}">{t}</span>' for t, c in row['バッジ'])
         w_txt = f"{int(row['枠番'])}" if pd.notna(row['枠番']) else "-"
         u_txt = f"{int(row['馬番']):02d}" if pd.notna(row['馬番']) else "--"
-        mark_txt = f" [印:{row['印_結合']}]" if row['印_結合'] else ""
+        n_rk_txt = f"通常#{int(row['通常順'])}" if pd.notna(row['通常順']) else "通常#-"
 
         idx_html = " / ".join([
             fmt_idx_html("F", row['F指数'], row['F順'], f"[{row['F3評価']}]"),
@@ -1168,30 +1089,26 @@ with tab1:
             fmt_idx_html("TUA", row['TUA指数'], row['TUA順']),
             fmt_idx_html("Fup2", row['Fup2表示'], row['Fup2順']),
             fmt_idx_html("コース連", row['コース連指数'], row['コース連順']),
-            fmt_idx_html("バランス", row['バランス指数'], row['バランス順']),
         ])
 
         tr_txt = ''
-        if pd.notna(row['坂路4F']):
-            tr_txt += f" | 坂路 {row['坂路4F']:.1f}-{fmt_num(row['坂路1F'], '{:.1f}')}({row['坂路分類']})"
-        if pd.notna(row['土日坂路']):
-            tr_txt += f" | 土日 {row['土日坂路']:.1f}"
-        if pd.notna(row['ウッド5F']):
-            tr_txt += f" | W {row['ウッド5F']:.1f}-{fmt_num(row['ウッド1F'], '{:.1f}')}"
+        if pd.notna(row['坂路4F']): tr_txt += f" | 坂路 {row['坂路4F']:.1f}-{fmt_num(row['坂路1F'], '{:.1f}')}({row['坂路分類']})"
+        if pd.notna(row['土日坂路']): tr_txt += f" | 土日 {row['土日坂路']:.1f}"
+        if pd.notna(row['ウッド5F']): tr_txt += f" | W {row['ウッド5F']:.1f}-{fmt_num(row['ウッド1F'], '{:.1f}')}"
 
         hl_html = ''
         if pd.notna(row['相手次走3着内']) or pd.notna(row['相手次走5着内']):
             t3_n = int(row['相手次走3着内']) if pd.notna(row['相手次走3着内']) else 0
             t5_n = int(row['相手次走5着内']) if pd.notna(row['相手次走5着内']) else 0
-            w_n = int(row['相手次走1着']) if pd.notna(row['相手次走1着']) else 0
-            hl_cls = ' class="hl-hot"' if (t3_n >= 4 or t5_n >= 7) else ''
-            hl_html = f' | <span{hl_cls}>前走相手 3着:{t3_n} / 5着:{t5_n} (1着:{w_n})</span>'
+            hl_cls = ' class="hl-hot"' if (t3_n >= 5 or t5_n >= 7) else ''
+            hl_html = f' | <span{hl_cls}>相手3着:{t3_n}/5着:{t5_n}</span>'
 
         st.markdown(f"""
         <div class="{cls_css}">
-          <b>{w_txt}枠 {u_txt}番 {row['馬名']}</b>{mark_txt}
-          （{row['騎手']} / {row['調教師']} / 母父:{row['母父名']}）
-          <span style="float:right;font-size:16px;font-weight:700;">{row['V33スコア']} pt</span><br>
+          <span class="rank-pill">{n_rk_txt}</span>
+          <b>{w_txt}枠 {u_txt}番 {row['馬名']}</b>
+          （{row['騎手']} / {row['調教師']} / キャリア:{fmt_num(row['推定キャリア'])}）
+          <span style="float:right;font-size:15px;font-weight:700;">通常 {row['通常スコア']} pt</span><br>
           <div style="font-size:12px;margin:4px 0;line-height:1.7;">
             {idx_html}<span style="opacity:0.88;">{tr_txt}{hl_html}</span>
           </div>
@@ -1200,88 +1117,79 @@ with tab1:
         """, unsafe_allow_html=True)
 
 with tab2:
-    st.subheader("👑 本日の最強3強・前走HL（5着短縮/3着巻返）・頭数補正SD特注・特選厩舎")
-    sp_picks = df_view[df_view['特注タグ'] != ''].sort_values('V33スコア', ascending=False)
-    if sp_picks.empty:
-        st.info("選択範囲に該当馬はありません。")
+    st.subheader("👑 本日の超最強ロジック該当馬（👑SS / 🔥S / 💎クリーン）")
+    sp_df = df[(df['日付_k'] == sel_date) & (df['超最強ランク'].isin(['👑SS特注', '🔥S特注', '💎クリーン']))].sort_values(['超最強順キー', '通常スコア'], ascending=[True, False])
+    if sp_df.empty:
+        st.info("本日の超最強ロジック該当馬は0頭です（通常ロジックまたは除外理由一覧を確認してください）。")
     else:
-        sp_cols = ['日付_k', '場R_k', 'SD信頼ランク', 'クラス', '芝ダ', '距離', '距離差', '枠番', '馬番', '馬名', '調教師', '特注タグ', 'V33スコア', 'F指数', 'ARMS指数', 'TUA順', '前着', '相手次走3着内', '相手次走5着内', '坂路分類']
-        st.dataframe(sp_picks[sp_cols], use_container_width=True, hide_index=True)
+        cols_sp = ['場R_k', 'クラス区分', 'is_ハンデ', '超最強ランク', '超最強詳細', '通常順', '通常スコア', '馬番', '馬名', '騎手', '調教師', 'F指数', 'ARMS指数', '相手次走3着内', '相手次走5着内', '坂路分類']
+        st.dataframe(sp_df[cols_sp], use_container_width=True, hide_index=True)
 
     st.divider()
-    st.subheader("🎯 全R狙い目（V3.3.3スコア60pt以上）")
-    picks = df_view[df_view['V33スコア'] >= 60].sort_values('V33スコア', ascending=False)
-    if picks.empty:
-        st.info("該当馬はありません。")
+    st.subheader("⚠️ 地雷・クラス条件で除外された候補馬（参考）")
+    ex_df = df[(df['日付_k'] == sel_date) & (df['超最強ランク'] == '⚠️除外')].sort_values('通常スコア', ascending=False)
+    if ex_df.empty:
+        st.caption("除外馬はありません。")
     else:
-        cols = ['日付_k', '場R_k', 'SD信頼ランク', '芝ダ', '距離', '距離差', '馬番', '馬名', '調教師', '特注タグ', '騎手', 'V33スコア', 'F指数', 'F3評価', 'S順', 'ARMS指数', 'TUA指数', '相手次走3着内', '相手次走5着内', '坂路分類', 'ウッド1F']
-        st.dataframe(picks[cols], use_container_width=True, hide_index=True)
+        cols_ex = ['場R_k', 'クラス', '通常順', '通常スコア', '馬番', '馬名', '除外理由', 'F指数', 'ARMS指数', '相手次走5着内']
+        st.dataframe(ex_df[cols_ex], use_container_width=True, hide_index=True)
 
 with tab3:
-    sel3 = st.pills("対象レース切替", races, default=st.session_state['sel_race'], key="p_tab3")
-    if sel3:
-        st.session_state['sel_race'] = sel3
-    sub3_all = df[(df['日付_k'] == sel_date) & (df['場R_k'] == st.session_state['sel_race'])].sort_values('V33スコア', ascending=False)
-    r3 = sub3_all.iloc[0]
-    top_u = [int(x) for x in sub3_all['馬番'].dropna().head(6).tolist()]
+    st.subheader("🎯 WIN5支援パネル（10〜11R 自動抽出・2階建て点数配分ガイド）")
+    w5_df = df[(df['日付_k'] == sel_date) & (df['R番号'].isin([10, 11])) & (~df['is_障害'])].copy()
+    if w5_df.empty:
+        st.info("10〜11Rのデータが見つかりません。")
+    else:
+        w5_rows = []
+        for rk, g in w5_df.groupby('場R_k', sort=False):
+            g = g.sort_values('通常スコア', ascending=False)
+            r0 = g.iloc[0]
+            sup = g[g['超最強ランク'].isin(['👑SS特注', '🔥S特注', '💎クリーン'])]
+            sup_str = ', '.join([f"{int(x['馬番'])}.{x['馬名']}({x['超最強ランク']})" for _, x in sup.iterrows()]) if not sup.empty else 'なし'
+            top5 = ', '.join([f"{int(x['馬番'])}.{x['馬名']}({x['通常スコア']:.0f})" for _, x in g.head(5).iterrows()])
+            if not sup.empty or r0['SD信頼ランク'] == 'S':
+                guide = "1〜2点（節約ゾーン）"
+            elif r0['SD信頼ランク'] in ('A', 'B') and not bool(r0['is_ハンデ']):
+                guide = "2〜3点（標準）"
+            else:
+                guide = "4〜5点（波乱・手広く）"
+            w5_rows.append({
+                '場R': rk, 'クラス': r0['クラス'], 'ハンデ': 'H' if bool(r0['is_ハンデ']) else '-',
+                'SD': r0['SD信頼ランク'], '推奨点数目安': guide,
+                '👑超最強該当馬': sup_str, '通常ロジック上位5頭': top5
+            })
+        st.dataframe(pd.DataFrame(w5_rows), use_container_width=True, hide_index=True)
 
-    st.subheader(f"🎫 {st.session_state['sel_race']} 推奨フォーメーション（SDランク：{r3['SD信頼ランク']}）")
+with tab4:
+    sel4 = st.pills("対象レース切替", races, default=st.session_state['sel_race'], key="p_tab4")
+    if sel4:
+        st.session_state['sel_race'] = sel4
+    sub4 = df[(df['日付_k'] == sel_date) & (df['場R_k'] == st.session_state['sel_race'])].sort_values('通常スコア', ascending=False)
+    r4 = sub4.iloc[0]
+    sup4 = sub4[sub4['超最強ランク'].isin(['👑SS特注', '🔥S特注', '💎クリーン'])].sort_values(['超最強順キー', '通常スコア'], ascending=[True, False])
 
-    # 前走HL5着短縮特注馬がいる場合のガイド
-    hl5_sp = sub3_all[sub3_all['特注タグ'].str.contains('HL5着短縮', na=False)]
-    if not hl5_sp.empty:
-        hl5_list = ' / '.join([f"`{int(x['馬番'])}`番 {x['馬名']}(5着内{int(x['相手次走5着内'])}頭・距離差{int(x['距離差'])})" for _, x in hl5_sp.iterrows()])
-        st.success(f"👑 **前走HL5着内7頭+ × 距離短縮 × 同馬場 特注馬あり（前後半とも単回110〜128%再現）**：{hl5_list} → 単勝・馬連軸／ヒモ本線に最優先で組み込んでください。")
+    st.subheader(f"🎫 {st.session_state['sel_race']} 2階建て買い目パック（SD:{r4['SD信頼ランク']}）")
 
-    # 前走HL3着巻返特注馬がいる場合のガイド
-    hl3_sp = sub3_all[sub3_all['特注タグ'].str.contains('HL巻返', na=False)]
-    if not hl3_sp.empty:
-        hl3_list = ' / '.join([f"`{int(x['馬番'])}`番 {x['馬名']}(3着内{int(x['相手次走3着内'])}頭)" for _, x in hl3_sp.iterrows()])
-        st.success(f"🔥 **前走ハイレベル戦巻き返し特注馬あり（5年連続単回100%超ゾーン）**：{hl3_list} → 単勝・馬連ヒモ本線に必ず組み込んでください。")
+    if not sup4.empty:
+        s0 = sup4.iloc[0]
+        ax_u = int(s0['馬番'])
+        partners = [int(u) for u in sub4['馬番'].dropna().tolist() if int(u) != ax_u]
+        st.success(
+            f"**{s0['超最強ランク']} 軸勝負**：`{ax_u}`番 {s0['馬名']}（{s0['超最強詳細']}）\n\n"
+            f"* **単勝（厚張り推奨）**：`{ax_u}`\n"
+            f"* **馬連 4点流し（通常上位へ）**：`{ax_u}` ー `{', '.join(map(str, partners[:4]))}`\n"
+            f"* **3連複 軸1頭流し（通常上位5頭へ10点）**：`{ax_u}` ー `{', '.join(map(str, partners[:5]))}`"
+        )
+    else:
+        st.info("このレースは超最強該当馬なし → **通常ロジック** で序列・点数を構築します。")
 
-    if bool(r3['is_Fhi_Alo']):
-        a1_rows = sub3_all[sub3_all['ARMS順'] == 1].sort_values('F指数', ascending=False)
-        if not a1_rows.empty:
-            a1_u = int(a1_rows.iloc[0]['馬番'])
-            a1_name = a1_rows.iloc[0]['馬名']
-            f_partners = [int(u) for u in sub3_all.sort_values(['F指数', 'ARMS指数'], ascending=False)['馬番'].dropna().tolist() if int(u) != a1_u]
-            p3 = ', '.join(map(str, f_partners[:3]))
-            p4 = ', '.join(map(str, f_partners[:4]))
-            st.success(
-                f"🎯 **F大×A小 特注レース（頭数補正版：ARMS1単勝 通算100.3% / ダート105.2%）**\n\n"
-                f"* **単勝（主軸）**：`{a1_u}`番 {a1_name}（特に2〜6番人気で高期待値）\n"
-                f"* **馬連 3点流し（F1〜3位）**：`{a1_u}` ー `{p3}`\n"
-                f"* **馬連 4点流し（F1〜4位・推奨）**：`{a1_u}` ー `{p4}`\n"
-                f"* ※ARMS2〜4位流し・3連複は検証で低回収のため非推奨"
-            )
-
-    top1_tag = str(r3['特注タグ'])
-    if 'F72×ダ8枠' in top1_tag:
-        st.success("👑 **最強3強①（F72×ダート8枠）軸**：勝率50%超の鉄板級。単勝＋馬連＋3連単1着固定（12点パック）が最有力です。")
-    elif '京都ダ1200' in top1_tag:
-        st.success("💣 **最強3強②（京都ダ1200ダ食）軸**：改修後単回収184%ゾーン。単勝・馬連を厚めに勝負できます。")
-    elif 'Z11確定' in top1_tag:
-        st.success("🔥 **最強3強③（Z11確定）軸**：直近3年単回収130%超。単勝・複勝＋3連複軸での妙味が抜群です。")
-    elif 'Z11候補' in top1_tag:
-        st.info("⚖️ **Z11候補あり**：当日馬体重が前走比プラスなら左サイドバーでチェックを入れてください（Z11確定へ昇格）。")
-    elif r3['SD信頼ランク'] == 'S':
-        st.info("💎 **SD信頼度S級（F1=ARMS1一致×高ARMS_sd）**：3着内率約60%の高信頼レース。馬連・3連複の軸として堅実です。")
-    elif r3['SD信頼ランク'] == 'C':
-        st.warning("⚠️ **SD信頼度C級（拮抗レース）**：上位が僅差のため、特注根拠が薄い場合は見送りまたは少額抑えを推奨します。")
-
+    top_u = [int(x) for x in sub4['馬番'].dropna().head(6).tolist()]
     if len(top_u) >= 6:
         u1, u2, u3, u4, u5, u6 = top_u[:6]
         st.markdown(f"""
-        **標準スコア順フォーメーション**
-        * **馬連 3点パック**：`{u1}` ー `{u2}, {u3}, {u4}`
-        * **馬連 4点パック**：`{u1}` ー `{u2}, {u3}, {u4}, {u5}`
+        **通常ロジック標準フォーメーション**
+        * **馬連 3点**：`{u1}` ー `{u2}, {u3}, {u4}`
+        * **馬連 4点**：`{u1}` ー `{u2}, {u3}, {u4}, {u5}`
+        * **3連複 フォーメーション（7点）**：`{u1}` ー `{u2}, {u3}` ー `{u2}, {u3}, {u4}, {u5}, {u6}`
         * **3連単 8点パック**：1・2着 `{u1} ⇄ {u2}` → 3着 `{u3}, {u4}, {u5}, {u6}`
-        * **3連単 12点パック**：1着 `{u1}` → 2着 `{u2}, {u3}, {u4}` → 3着 `{u2}, {u3}, {u4}, {u5}, {u6}`
         """)
-    else:
-        st.write("出走頭数が不足しているためフォーメーションを省略します。")
-
-with tab4:
-    st.subheader(f"🔎 検索ヒット一覧（{len(df_f)}頭）")
-    cols4 = ['日付_k', '場R_k', 'SD信頼ランク', 'F_sd_z', 'ARMS_sd_z', '馬番', '馬名', '調教師', '特注タグ', '印_結合', '騎手', 'ランク', 'V33スコア', 'F指数', 'F順', 'ARMS指数', 'ARMS順', 'TUA順', '距離差', '前着', '相手次走3着内', '相手次走5着内', '相手次走1着', '坂路分類']
-    st.dataframe(df_f.sort_values('V33スコア', ascending=False)[cols4], use_container_width=True, hide_index=True)
