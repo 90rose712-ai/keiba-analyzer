@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-st.set_page_config(page_title="JRA競馬予想 V3.4.3（9年実証調教特注・前後5分相対評価・土日坂×水木W対応）", page_icon="🏇", layout="wide")
+st.set_page_config(page_title="JRA競馬予想 V3.4.4（49列/51列自動対応・9年実証調教特注・前後5分相対評価）", page_icon="🏇", layout="wide")
 
 st.markdown("""
 <style>
@@ -401,7 +401,56 @@ def load_integrated_csv(file_or_path):
         return pd.DataFrame(), '読込失敗'
 
     ncols = raw.shape[1]
-    if ncols >= 51:
+    row0_str = [str(x).strip() for x in raw.iloc[0].tolist()]
+    is_header49 = ('場所R' in row0_str and 'レースクラス' in row0_str and '馬番' in row0_str and '距離' in row0_str)
+
+    if is_header49:
+        # 49列ヘッダー付き統合CSV（距離に芝ダ結合・前走騎手・今走騎手結合など）を51列標準構造へ正規化
+        src_df = raw.iloc[1:].copy().reset_index(drop=True)
+        src_df.columns = row0_str
+        df = pd.DataFrame(index=src_df.index)
+        def _g(c): return src_df[c] if c in src_df.columns else np.nan
+        df['日付'] = _g('日付')
+        df['場R'] = _g('場所R')
+        df['クラス'] = _g('レースクラス')
+        dist_raw = _g('距離').astype(str).str.strip() if '距離' in src_df.columns else pd.Series('', index=src_df.index)
+        df['芝ダ'] = dist_raw.str.extract(r'^([芝ダ障])')[0].fillna('')
+        df['距離'] = dist_raw.str.extract(r'(\d+)')[0]
+        df['馬番'] = _g('馬番')
+        df['ブリンカー'] = _g('ブリンカー(B)')
+        df['馬名'] = _g('馬名')
+        df['所属記号'] = ''
+        df['調教師'] = _g('調教師')
+        df['騎手'] = _g('騎手')
+        df['印1'] = _g('印(C,N,Z,M)')
+        df['印2'] = ''; df['印3'] = ''; df['印4'] = ''
+        df['F指数'] = _g('F指数'); df['F順'] = _g('F指数順位')
+        df['S指数'] = _g('S指数'); df['S順'] = _g('S指数順位')
+        df['ARMS指数'] = _g('ARMS指数'); df['ARMS順'] = _g('ARMS指数順位')
+        df['TUA指数'] = _g('TUA指数'); df['TUA順'] = _g('TUA指数順位')
+        df['Fup2点'] = _g('Fup2指数'); df['Fup2順'] = _g('Fup2指数順位')
+        df['坂路調指数'] = _g('坂路調指数'); df['坂路調順'] = _g('坂路調順位')
+        df['坂路血指数'] = _g('坂路血指数'); df['坂路血順'] = _g('坂路血順位')
+        df['時計血指数'] = _g('時計血指数'); df['時計血順'] = _g('時計血順位')
+        df['コース連指数'] = _g('コース連指数'); df['コース連順'] = _g('コース連順位')
+        df['血統連指数'] = _g('血統連指数'); df['血統連順'] = _g('血統連順位')
+        df['バランス指数'] = _g('バランス指数'); df['バランス順'] = _g('バランス順位')
+        df['種牡馬'] = _g('種牡馬')
+        td_chg_s = _g('芝ダート変わり').astype(str).str.strip() if '芝ダート変わり' in src_df.columns else pd.Series('', index=src_df.index)
+        td_parts = td_chg_s.str.split('→', n=1, expand=True)
+        df['前芝ダ'] = td_parts[0].fillna('') if td_parts.shape[1] >= 1 else ''
+        df['今芝ダ'] = td_parts[1].fillna(df['芝ダ']) if td_parts.shape[1] >= 2 else df['芝ダ']
+        df['前走脚質'] = _g('前走脚質')
+        df['間隔'] = _g('間隔')
+        df['距離差'] = _g('距離差')
+        df['前走馬体重'] = _g('前馬体重')
+        df['前走着順'] = _g('前走着順')
+        jk_pair = _g('前走騎手・今走騎手').astype(str).str.strip() if '前走騎手・今走騎手' in src_df.columns else pd.Series('', index=src_df.index)
+        df['前走騎手'] = jk_pair.str.split('・', n=1).str[0].fillna('')
+        df['結果着順'] = _g('結果着順')
+        df['母父名'] = ''; df['誕生日'] = np.nan; df['前走着差'] = np.nan; df['前走上3F順位'] = np.nan
+        layout_name = f'ヘッダー付{ncols}列'
+    elif ncols >= 51:
         df = raw.iloc[:, :51].copy()
         sample_23 = pd.to_numeric(df.iloc[:10, 23], errors='coerce').notna().mean()
         if sample_23 < 0.3:
@@ -1172,7 +1221,7 @@ def evaluate_v34(df, cushion_val=None, z11_confirmed_ids=None):
 # =========================================================
 # 5. UI & 左サイドバー（ワンクリックモード切替）
 # =========================================================
-st.title("🏇 JRA競馬予想 V3.4.3（9年実証調教特注・前後5分相対評価・土日坂×水木W対応）")
+st.title("🏇 JRA競馬予想 V3.4.4（49列/51列自動対応・9年実証調教特注・前後5分相対評価）")
 
 def pick_csv(uploaded, keywords, exclude_keywords=None, exts=("*.csv",)):
     if uploaded is not None:
@@ -1207,7 +1256,7 @@ with st.sidebar:
 
     st.divider()
     st.header("📂 データ読込")
-    up_main = st.file_uploader("全指数統合CSV（旧51列・新GAS51列）", type=["csv"])
+    up_main = st.file_uploader("全指数統合CSV（51列・49列ヘッダー付き両対応）", type=["csv"])
     up_hanro = st.file_uploader("坂路調教CSV（任意）", type=["csv"])
     up_wood = st.file_uploader("ウッド調教CSV（任意）", type=["csv"])
     up_wk_hanro = st.file_uploader("土日坂路CSV（C馬用・任意）", type=["csv"])
