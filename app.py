@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-st.set_page_config(page_title="JRA競馬予想 V3.4.4（49列/51列自動対応・9年実証調教特注・前後5分相対評価）", page_icon="🏇", layout="wide")
+st.set_page_config(page_title="JRA競馬予想 V3.4.5（リポジトリCSV選択対応・49/51列自動・9年実証調教特注）", page_icon="🏇", layout="wide")
 
 st.markdown("""
 <style>
@@ -1221,30 +1221,46 @@ def evaluate_v34(df, cushion_val=None, z11_confirmed_ids=None):
 # =========================================================
 # 5. UI & 左サイドバー（ワンクリックモード切替）
 # =========================================================
-st.title("🏇 JRA競馬予想 V3.4.4（49列/51列自動対応・9年実証調教特注・前後5分相対評価）")
+st.title("🏇 JRA競馬予想 V3.4.5（リポジトリCSV選択対応・49/51列自動・9年実証調教特注）")
 
-def pick_csv(uploaded, keywords, exclude_keywords=None, exts=("*.csv",)):
-    if uploaded is not None:
-        return uploaded
+def list_local_files(keywords, exclude_keywords=None, exts=("*.csv",), include_all_fallback=False):
     exclude_keywords = exclude_keywords or []
-    files = []
+    all_files = []
     for ext in exts:
-        files.extend(glob.glob(ext))
-    files = [
-        f for f in files
+        all_files.extend(glob.glob(ext))
+    all_files = sorted(set(all_files))
+    matched = [
+        f for f in all_files
         if all(k.lower() not in os.path.basename(f).lower() for k in exclude_keywords)
         and any(k.lower() in os.path.basename(f).lower() for k in keywords)
     ]
-    if not files:
-        return None
-    files.sort(key=lambda f: (
+    if include_all_fallback:
+        # キーワード外でも除外対象でないCSVは末尾に追加して選び漏れを防ぐ
+        others = [
+            f for f in all_files
+            if f not in matched
+            and all(k.lower() not in os.path.basename(f).lower() for k in exclude_keywords)
+        ]
+        matched.extend(others)
+    matched.sort(key=lambda f: (
         0 if 'slim' in os.path.basename(f).lower() else 1,
         0 if 'full2026' in os.path.basename(f).lower() else 1,
+        0 if '出馬表' in os.path.basename(f).lower() else 1,
         0 if '新gas' in os.path.basename(f).lower() else 1,
         -int(re.search(r'(\d{4})', os.path.basename(f)).group(1)) if re.search(r'(\d{4})', os.path.basename(f)) else 0,
         os.path.basename(f)
     ))
-    return files[0]
+    return matched
+
+main_candidates = list_local_files(
+    ['新gas', '指数', '統合'],
+    ['坂路', 'ウッド', 'cushion', 'master', 'train', '全期間', 'cross_4logics'],
+    include_all_fallback=True
+)
+hanro_candidates = list_local_files(['坂路'], ['土日', 'master', 'train'])
+wood_candidates = list_local_files(['ウッド'], ['master', 'train'])
+wk_hanro_candidates = list_local_files(['土日'], ['master', 'train'])
+master_candidates = list_local_files(['master_slim', 'master', 'integrated'], ['cross_4logics'], exts=("*.zip", "*.csv"))
 
 with st.sidebar:
     st.header("🎯 表示モード（ワンクリック切替）")
@@ -1255,18 +1271,51 @@ with st.sidebar:
     )
 
     st.divider()
-    st.header("📂 データ読込")
-    up_main = st.file_uploader("全指数統合CSV（51列・49列ヘッダー付き両対応）", type=["csv"])
-    up_hanro = st.file_uploader("坂路調教CSV（任意）", type=["csv"])
-    up_wood = st.file_uploader("ウッド調教CSV（任意）", type=["csv"])
-    up_wk_hanro = st.file_uploader("土日坂路CSV（C馬用・任意）", type=["csv"])
-    up_master = st.file_uploader("マスターZIP/CSV（スリム版・完全版両対応）", type=["zip", "csv"])
+    st.header("📂 アップロード済みCSV選択")
 
-main_src = pick_csv(up_main, ['新gas', '指数', '統合'], ['坂路', 'ウッド', 'cushion', 'master', 'train', '全期間', 'cross_4logics'])
-hanro_src = pick_csv(up_hanro, ['坂路'], ['土日', 'master', 'train'])
-wk_hanro_src = pick_csv(up_wk_hanro, ['土日'], ['master', 'train'])
-wood_src = pick_csv(up_wood, ['ウッド'], ['master', 'train'])
-master_src = pick_csv(up_master, ['master_slim', 'master', 'integrated'], ['cross_4logics'], exts=("*.zip", "*.csv"))
+    sel_main = st.selectbox(
+        "全指数統合CSV",
+        options=(main_candidates if main_candidates else ["（リポジトリに該当なし）"]),
+        index=0,
+        key="sb_main_csv"
+    )
+    sel_hanro = st.selectbox(
+        "坂路調教CSV",
+        options=["（使用しない）"] + hanro_candidates,
+        index=(1 if hanro_candidates else 0),
+        key="sb_hanro_csv"
+    )
+    sel_wood = st.selectbox(
+        "ウッド調教CSV",
+        options=["（使用しない）"] + wood_candidates,
+        index=(1 if wood_candidates else 0),
+        key="sb_wood_csv"
+    )
+    sel_wk_hanro = st.selectbox(
+        "土日坂路CSV（任意）",
+        options=["（使用しない）"] + wk_hanro_candidates,
+        index=(1 if wk_hanro_candidates else 0),
+        key="sb_wk_hanro_csv"
+    )
+    sel_master = st.selectbox(
+        "マスターZIP/CSV",
+        options=["（使用しない）"] + master_candidates,
+        index=(1 if master_candidates else 0),
+        key="sb_master_csv"
+    )
+
+    with st.expander("📤 手元のPCから一時アップロード（選択より優先）", expanded=False):
+        up_main = st.file_uploader("全指数統合CSV（51列・49列ヘッダー付き両対応）", type=["csv"])
+        up_hanro = st.file_uploader("坂路調教CSV（任意）", type=["csv"])
+        up_wood = st.file_uploader("ウッド調教CSV（任意）", type=["csv"])
+        up_wk_hanro = st.file_uploader("土日坂路CSV（C馬用・任意）", type=["csv"])
+        up_master = st.file_uploader("マスターZIP/CSV（スリム版・完全版両対応）", type=["zip", "csv"])
+
+main_src = up_main if up_main is not None else (sel_main if sel_main in main_candidates else None)
+hanro_src = up_hanro if up_hanro is not None else (sel_hanro if sel_hanro != "（使用しない）" else None)
+wood_src = up_wood if up_wood is not None else (sel_wood if sel_wood != "（使用しない）" else None)
+wk_hanro_src = up_wk_hanro if up_wk_hanro is not None else (sel_wk_hanro if sel_wk_hanro != "（使用しない）" else None)
+master_src = up_master if up_master is not None else (sel_master if sel_master != "（使用しない）" else None)
 
 if main_src is None:
     st.info("左のサイドバーから全指数統合CSVをアップロードしてください。")
